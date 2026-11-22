@@ -35,3 +35,6 @@ scratch/
 
 __pycache__/
 *.pyc
+
+# Local AI assistant instructions (private to this workspace)
+AI_INSTRUCTIONS.md

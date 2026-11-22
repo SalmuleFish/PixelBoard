@@ -112,11 +112,10 @@ internal val gboardRamblerMinimizeKeyPatch = bytecodePatch(
     dependsOn(gboardPatchesExtensionCarrierPatch)
 
     execute {
-        val targets = when {
-            findMutableMethodOrNull(RAMBLER_MINIMIZE_KEY_1863_TARGETS.headerCloseKey) != null -> RAMBLER_MINIMIZE_KEY_1863_TARGETS
-            findMutableMethodOrNull(RAMBLER_MINIMIZE_KEY_1853_TARGETS.headerCloseKey) != null -> RAMBLER_MINIMIZE_KEY_1853_TARGETS
-            else -> return@execute
-        }
+        val targets = listOf(RAMBLER_MINIMIZE_KEY_1863_TARGETS, RAMBLER_MINIMIZE_KEY_1853_TARGETS).firstOrNull { candidate ->
+            findMutableMethodOrNull(candidate.headerCloseKey) != null &&
+                findMutableMethodOrNull(candidate.headerTeardown) != null
+        } ?: return@execute
         val closeKeyMethod = findMutableMethodOrNull(targets.headerCloseKey) ?: return@execute
         val teardownMethod = findMutableMethodOrNull(targets.headerTeardown) ?: return@execute
         val hideSlotsMethod = findMutableMethodOrNull(targets.headerHideSlots) ?: return@execute
@@ -140,16 +139,22 @@ private fun MutableMethod.moveMinimizeKeyToEndSlot(targets: RamblerMinimizeKeyTa
     // the stock close key for the close slot instead.
     val factoryIndex = instructions.indexOfFirst { it.isMethodReference(targets.softKeyFactory) }
     check(factoryIndex >= 0) { "Rambler header minimize key factory not found" }
+    val isGoto = instructions[factoryIndex + 2].isOpcode("GOTO")
     check(
         instructions[factoryIndex + 1].isOpcode("MOVE_RESULT_OBJECT") &&
-            (instructions[factoryIndex + 2].isOpcode("RETURN_OBJECT") || instructions[factoryIndex + 2].isOpcode("GOTO")),
+            (instructions[factoryIndex + 2].isOpcode("RETURN_OBJECT") || isGoto),
     ) { "Unexpected Rambler header minimize key shape" }
     // p0 still holds the header after the factory call, so keep the key in v0.
     replaceInstruction(factoryIndex + 1, "move-result-object v0")
-    replaceInstruction(factoryIndex + 2, "return-object v0")
+    if (!isGoto) {
+        replaceInstruction(factoryIndex + 2, "return-object v0")
+    }
     labelSoftKey(factoryIndex, targets.minimizeKeyDescription, targets)
     // labelSoftKey() added four instructions before the return.
     val returnIndex = factoryIndex + 6
+    if (isGoto) {
+        addInstructions(returnIndex, "move-object p0, v0")
+    }
     addInstructionsWithLabels(
         returnIndex,
         """

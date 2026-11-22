@@ -36,15 +36,16 @@ Un teclado móvil es uno de los componentes más críticos de privacidad en Andr
 
 ---
 
-## ✨ Novedades sincronizadas con Upstream (v1.3.5)
+## ✨ Novedades sincronizadas con Upstream (v1.3.6)
 
-Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) (`v1.3.5`) para **Gboard 18.6.3**:
+Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) (`v1.3.6`) para **Gboard 18.6.3**:
 
 - **Dictado continuo al rotar la pantalla:** Rambler mantiene la sesión de dictado activa sin cortarse al cambiar entre vertical y horizontal (`GboardRamblerRotationGrace`).
 - **Sin duplicación de texto al dictar / edición a mitad de oración:** Se preserva correctamente el *diff* en reemplazos por voz y ediciones en medio del texto.
 - **Bloqueo estricto de idioma:** Evita cambios de idioma no deseados durante el dictado.
-- **Conexión reparada en AI Writing Tools:** Se fuerza el backend de servidor de Gboard y se ajustan las flags v2 y `PI_OVERRIDE` para evitar fallos de conectividad.
-- **Seguridad de carga y limpieza de teclas:** Verificación de disponibilidad del *split* nativo en 18.6.3 (*readiness gate*) antes de activar Advanced Voice y limpieza del parche de etiquetas de teclas.
+- **Conexión y límites en AI Writing Tools:** Se fuerza el backend de servidor de Gboard, se ajustan flags v2 y `PI_OVERRIDE`, se amplía el límite de entrada (`2000` palabras) y se eliminan flags de contactos/historial de navegación en *Super Insert*.
+- **Sugerencias de emojis y retroalimentación háptica:** Posicionamiento de emojis candidatos en el slot derecho de la barra de sugerencias, mejora de visibilidad/vibración háptica del teclado (`GboardKeyboardHapticPatch`), ocultación del ícono de launcher (`GboardLauncherIconVisibilityPatch`) y colocación refinada de la tecla de minimizar en Rambler.
+- **Seguridad de carga y estabilidad en Ajustes:** Verificación de disponibilidad del *split* nativo en 18.6.3 (*readiness gate*) antes de activar Advanced Voice y limpieza del parche de etiquetas de teclas.
 - **Mayúsculas al deslizar arriba (*Up-Flick Uppercase*):** Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante (portado y adaptado a Gboard 18.6.3 desde `jasonwu1994/Gboard-patches`, 100% local sin registro ni red, configurable en *Ajustes avanzados*).
 
 ---
