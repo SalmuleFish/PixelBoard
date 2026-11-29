@@ -36,9 +36,14 @@ Un teclado móvil es uno de los componentes más críticos de privacidad en Andr
 
 ---
 
-## ✨ Novedades sincronizadas con Upstream (v1.3.6)
+## ✨ Novedades sincronizadas con Upstream (v1.3.7)
 
-Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) (`v1.3.6`) para **Gboard 18.6.3**:
+Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) (`v1.3.7`) para **Gboard 18.6.3**:
+
+- **Ciclo de mayúsculas en texto seleccionado (*Shift / Enter Caps*):** Al pulsar Shift / Bloq Mayús con texto seleccionado, alterna limpiamente entre `minúsculas` → `Tipo Título` → `MAYÚSCULAS` sin importar la configuración de auto-capitalización (`GboardKeyboardSelectionCapsPatch`).
+- **Bloqueo de pop-ups al pulsar teclas cuando está desactivado:** Evita que aparezcan pop-ups de pulsación normal (como la `'I'` mayúscula) cuando la opción *Ventana emergente al pulsar una tecla* está desactivada, conservando acentos y números al mantener presionado (`GboardKeyboardPopupGuardPatch`).
+- **Modo Verbatim y control de dictado Rambler:** Nuevos interruptores en *Ajustes avanzados* para alternar entre **Rambler AI Dictation** y el dictado clásico de Gboard, además del **Modo Verbatim (*Verbatim Dictation Mode*)** para transcribir palabra por palabra sin resumir ni reescribir (`GboardRamblerSettings`, `GboardRamblerVoiceSettingsFeature`).
+- **Escritura en alfabeto nativo para teclados índicos al dictar:** Evita la romanización no deseada en teclados de transliteración índica al usar dictado por voz (`GboardRamblerLocaleScriptFixPatch`).
 
 - **Dictado continuo al rotar la pantalla:** Rambler mantiene la sesión de dictado activa sin cortarse al cambiar entre vertical y horizontal (`GboardRamblerRotationGrace`).
 - **Sin duplicación de texto al dictar / edición a mitad de oración:** Se preserva correctamente el *diff* en reemplazos por voz y ediciones en medio del texto.
