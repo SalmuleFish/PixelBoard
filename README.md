@@ -49,6 +49,10 @@ Además del endurecimiento de seguridad y privacidad, este fork incluye las últ
 - **Seguridad de carga y estabilidad en Ajustes:** Verificación de disponibilidad del *split* nativo en 18.6.3 (*readiness gate*) antes de activar Advanced Voice y limpieza del parche de etiquetas de teclas.
 - **Mayúsculas al deslizar arriba (*Up-Flick Uppercase*):** Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante (portado y adaptado a Gboard 18.6.3 desde `jasonwu1994/Gboard-patches`, 100% local sin registro ni red, configurable en *Ajustes avanzados*).
 
+### Dictado local con Nemotron
+
+En Android 12 o posterior con Gboard 18.5.3 o 18.6.3, PixelBoard usa el modelo de español de TransCrypting si está instalada una versión que incluye el servicio de dictado. Activa **Advanced Voice Typing** al aplicar el parche y permite el micrófono en PixelBoard. Toca el micrófono para empezar y vuelve a tocarlo para insertar la transcripción en el campo activo. Nemotron se carga mientras hablas y reutiliza el modelo descargado en TransCrypting. Después de dictar, PixelBoard mantiene la conexión durante un minuto para reutilizar el modelo en memoria.
+
 ---
 
 ## 📂 Estructura de Carpetas Clave / Key Directories

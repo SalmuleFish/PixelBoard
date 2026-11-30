@@ -15,6 +15,7 @@ import com.akshaykadam.pixelboard.patches.shared.stringOption
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoiceFeatureMarkerPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardNemotronDictationPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.calculator.gboardCalculatorFeatureMarkerPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.calculator.gboardCalculatorLifecyclePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardUpFlickUppercaseBytecodePatch
@@ -63,6 +64,7 @@ val gboardAdvancedVoiceTypingPatch = gboardPublicResourcePatch(
     dependsOn(
         gboardPatchesSettingsPatch,
         gboardAdvancedVoiceFeatureMarkerPatch,
+        gboardNemotronDictationPatch,
     )
 }
 

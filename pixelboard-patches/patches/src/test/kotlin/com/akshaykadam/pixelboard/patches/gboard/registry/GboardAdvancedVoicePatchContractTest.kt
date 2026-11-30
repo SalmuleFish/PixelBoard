@@ -5,6 +5,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAd
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoice1831LanguageDownloadGuardPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoiceFeatureMarkerPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoiceFlagValuePatch
+import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardNemotronDictationPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRambler1803OfficialSelectorPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesSettingsPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.generated.GboardTargetAdmission
@@ -33,7 +34,7 @@ class GboardAdvancedVoicePatchContractTest {
     }
 
     @Test
-    fun formal1803AdmissionUsesTypedFlagsAndOfficialVoiceSelectionOnly() {
+    fun advancedVoiceIncludesNemotronAlongsideAdmittedContributions() {
         assertEquals(
             setOf(
                 "advanced_voice_typing.flag",
@@ -46,6 +47,7 @@ class GboardAdvancedVoicePatchContractTest {
             listOf(
                 gboardPatchesSettingsPatch,
                 gboardAdvancedVoiceFeatureMarkerPatch,
+                gboardNemotronDictationPatch,
                 gboardAdvancedVoiceFlagValuePatch,
                 gboardAdvancedVoice1803ZhTwPatch,
                 gboardAdvancedVoice1831LanguageDownloadGuardPatch,

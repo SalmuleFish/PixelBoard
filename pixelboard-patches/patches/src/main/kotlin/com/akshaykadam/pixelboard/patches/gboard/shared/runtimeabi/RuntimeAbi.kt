@@ -9,6 +9,8 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     ADVANCED_VOICE_RUNTIME_BEFORE_FORMATTER_CONSTRUCTED("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardAdvancedVoice1803Runtime;->beforeFormatterConstructed(Ljava/util/Locale;Ljava/lang/Object;Z)Z"),
     ADVANCED_VOICE_RUNTIME_INCLUDE_EXACT_ZH_TW_SUPPORTED_LOCALE("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardAdvancedVoice1803Runtime;->includeExactZhTwSupportedLocale(Ljava/lang/Object;)Ljava/lang/Object;"),
     ADVANCED_VOICE_RUNTIME_SEED_APPLICATION_CONTEXT("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardAdvancedVoice1803Runtime;->seedApplicationContext(Landroid/content/Context;)V"),
+    NEMOTRON_DICTATION_ON_MIC_PRESSED("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->onMicPressed(Landroid/inputmethodservice/InputMethodService;)Z"),
+    NEMOTRON_DICTATION_CANCEL("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->cancel()V"),
     RAMBLER_RUNTIME_ENTER_DEFAULT_SELECTION_SUPPRESSION("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->enterDefaultSelectionSuppression()V"),
     RAMBLER_RUNTIME_ENTER_VOICE_SETTINGS_SCOPE("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->enterVoiceSettingsScope()V"),
     RAMBLER_RUNTIME_EXIT_DEFAULT_SELECTION_SUPPRESSION("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->exitDefaultSelectionSuppression()V"),
