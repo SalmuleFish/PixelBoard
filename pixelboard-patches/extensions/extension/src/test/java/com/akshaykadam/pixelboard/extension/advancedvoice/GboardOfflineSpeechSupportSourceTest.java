@@ -29,7 +29,7 @@ public final class GboardOfflineSpeechSupportSourceTest {
         Assert.assertTrue(contract.contains("UNSUPPORTED"));
         Assert.assertTrue(contract.contains("UNAVAILABLE"));
         Assert.assertTrue(contract.contains("ERROR"));
-        Assert.assertTrue(feature.contains("return true;"));
+        Assert.assertTrue(feature.contains("return !localOnly;"));
         Assert.assertTrue(activity.contains("GoogleTTSRecognitionService"));
         Assert.assertTrue(activity.contains("SpeechRecognizer.createSpeechRecognizer("));
         Assert.assertTrue(activity.contains("RecognizerIntent.ACTION_RECOGNIZE_SPEECH"));

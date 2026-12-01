@@ -93,10 +93,8 @@ def sanitize_axml_preferences(apk_path):
             zout.writestr(item, content)
     if modified_count > 0:
         print(f"✅ Removed update preference menu entries from {modified_count} XML file(s)")
-        shutil.move(temp_apk, apk_path)
-    else:
-        if os.path.exists(temp_apk):
-            os.remove(temp_apk)
+    # Rebuilding the archive also strips Morphe's 4 KiB local alignment metadata.
+    shutil.move(temp_apk, apk_path)
 
 def find_sdk_tool(tool_name):
     env_dirs = [
@@ -154,8 +152,8 @@ def sanitize_apk(target_apk, input_apk, keystore_path, keystore_pass=None, keyst
 
     aligned_apk = target_apk + ".aligned.apk"
 
-    print("📏 Aligning APK with zipalign (4-byte boundary)...")
-    align_cmd = [zipalign, '-f', '-p', '4', target_apk, aligned_apk]
+    print("📏 Aligning APK and native libraries (16 KiB pages)...")
+    align_cmd = [zipalign, '-f', '-P', '16', '4', target_apk, aligned_apk]
     res = subprocess.run(align_cmd, capture_output=True, text=True)
     if res.returncode != 0:
         print(f"❌ zipalign failed: {res.stderr}")
@@ -164,6 +162,7 @@ def sanitize_apk(target_apk, input_apk, keystore_path, keystore_pass=None, keyst
     print(f"🔑 Signing APK with local private key ({keystore_alias})...")
     sign_cmd = [
         apksigner, 'sign',
+        '--alignment-preserved', 'true',
         '--ks', keystore_path,
         '--ks-pass', f'pass:{keystore_pass}',
         '--key-pass', f'pass:{keystore_pass}',
@@ -179,14 +178,19 @@ def sanitize_apk(target_apk, input_apk, keystore_path, keystore_pass=None, keyst
 
     print("🔍 Verifying signed APK...")
     res = subprocess.run([apksigner, 'verify', '--verbose', aligned_apk], capture_output=True, text=True)
-    if res.returncode == 0:
-        print("✅ APK successfully signed and verified with local private key!")
-        shutil.move(aligned_apk, target_apk)
-    else:
+    if res.returncode != 0:
         print(f"❌ Signature verification failed: {res.stderr}")
-        if os.path.exists(aligned_apk):
-            os.remove(aligned_apk)
+        os.remove(aligned_apk)
         sys.exit(1)
+
+    res = subprocess.run([zipalign, '-c', '-P', '16', '4', aligned_apk], capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"❌ APK alignment verification failed: {res.stderr or res.stdout}")
+        os.remove(aligned_apk)
+        sys.exit(1)
+
+    print("✅ APK successfully signed and verified with local private key!")
+    shutil.move(aligned_apk, target_apk)
 
 if __name__ == '__main__':
     if len(sys.argv) < 4:

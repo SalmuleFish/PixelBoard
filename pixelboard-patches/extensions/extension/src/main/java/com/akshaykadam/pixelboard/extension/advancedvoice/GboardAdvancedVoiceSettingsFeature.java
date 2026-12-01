@@ -7,12 +7,19 @@
  */
 package com.akshaykadam.pixelboard.extension.advancedvoice;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.Log;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,7 +39,13 @@ public final class GboardAdvancedVoiceSettingsFeature
             "https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-4-1-985164140-release/";
     private static final String ADVANCED_VOICE_GITHUB_URL =
             "https://github.com/Akshayykadam/PixelBoard";
+    private static final int DOWNLOAD_IDLE = -1;
+    private static final int DOWNLOAD_FAILED = -2;
+    private static volatile int downloadProgress = DOWNLOAD_IDLE;
+    private static volatile int formatterProgress = DOWNLOAD_IDLE;
 
+    private final boolean localOnly;
+    private boolean waveColorsExpanded;
     private final String entryTitle;
     private final String entrySummary;
     private final String headerBadge;
@@ -76,14 +89,20 @@ public final class GboardAdvancedVoiceSettingsFeature
     private final String payloadUnknownRequirementSummary;
 
     public GboardAdvancedVoiceSettingsFeature(Context context) {
-        entryTitle = GboardSettingsText.get(context,
+        this(context, false);
+    }
+
+    public GboardAdvancedVoiceSettingsFeature(Context context, boolean localOnly) {
+        this.localOnly = localOnly;
+        entryTitle = localOnly ? "Local Voice Typing" : GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_title);
         entrySummary = GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_summary);
         headerBadge = GboardSettingsText.get(context,
                 R.string.gboard_patches_header_badge);
         headerSummary = GboardSettingsText.get(context,
-                R.string.gboard_patches_advanced_voice_header_summary);
+                localOnly ? R.string.gboard_patches_nemotron_online_summary
+                        : R.string.gboard_patches_advanced_voice_header_summary);
         errorTitle = GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_error_title);
         errorSummary = GboardSettingsText.get(context,
@@ -179,7 +198,7 @@ public final class GboardAdvancedVoiceSettingsFeature
 
     @Override
     public boolean requiresOfflineSpeechLanguages() {
-        return true;
+        return !localOnly;
     }
 
     @Override
@@ -191,6 +210,21 @@ public final class GboardAdvancedVoiceSettingsFeature
             }
 
             Context context = host.getContext();
+            int progress = downloadProgress;
+            int textProgress = formatterProgress;
+            GboardPatchesSettingsContract.Section localModel = new GboardPatchesSettingsContract.Section(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
+                    nemotronRows(host, context, progress, textProgress));
+            GboardPatchesSettingsContract.RefreshPolicy refreshPolicy = progress >= 0 || textProgress >= 0
+                    ? GboardPatchesSettingsContract.RefreshPolicy.fullScreen(1000L)
+                    : GboardPatchesSettingsContract.RefreshPolicy.none();
+            if (localOnly) {
+                return new GboardPatchesSettingsContract.Screen(
+                        entryTitle, headerBadge, entryTitle, headerSummary, Collections.emptyList(),
+                        Collections.singletonList(localModel), refreshPolicy,
+                        GboardPatchesSettingsContract.PanelStyle.FLAT);
+            }
+
             SharedPreferences preferences = GboardAdvancedVoiceSettings.preferences(context);
             GboardAdvancedVoiceSettings.ensureDefaults(preferences);
             boolean enabled = GboardAdvancedVoiceSettings.readEnabled(preferences);
@@ -269,6 +303,7 @@ public final class GboardAdvancedVoiceSettingsFeature
                     headerSummary,
                     Collections.emptyList(),
                     Arrays.asList(
+                            localModel,
                             new GboardPatchesSettingsContract.Section(
                                     sectionBehavior,
                                     behaviorRows),
@@ -284,12 +319,151 @@ public final class GboardAdvancedVoiceSettingsFeature
                             new GboardPatchesSettingsContract.Section(
                                     null,
                                     githubStarRows)),
-                    GboardPatchesSettingsContract.RefreshPolicy.none(),
+                    refreshPolicy,
                     GboardPatchesSettingsContract.PanelStyle.FLAT);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to render Advanced Voice Typing settings screen", throwable);
             return buildErrorScreen();
         }
+    }
+
+    private List<GboardPatchesSettingsContract.Row> nemotronRows(
+            GboardPatchesSettingsContract.FeatureHost host, Context context, int progress, int textProgress) {
+        List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
+        var waveColor = GboardAdvancedVoiceSettings.waveColor(context);
+        rows.add(new GboardPatchesSettingsContract.SelectorRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_wave_color),
+                null, waveColorLabel(context, waveColor), true, () -> {
+                    waveColorsExpanded = !waveColorsExpanded;
+                    refreshSafely(host);
+                }));
+        if (waveColorsExpanded) {
+            for (var color : GboardAdvancedVoiceSettings.WaveColor.values()) {
+                rows.add(new GboardPatchesSettingsContract.RadioRow(
+                        waveColorLabel(context, color), null, true, color == waveColor, () -> {
+                            GboardAdvancedVoiceSettings.setWaveColor(context, color);
+                            waveColorsExpanded = false;
+                            refreshSafely(host);
+                        }));
+            }
+        }
+
+        boolean localAvailable = GboardNemotronDictationRuntime.localModelAvailable(context);
+        boolean peerAvailable = !localAvailable && GboardNemotronDictationRuntime.peerModelAvailable(context);
+        int provider = localAvailable ? R.string.gboard_patches_nemotron_local
+                : peerAvailable ? R.string.gboard_patches_nemotron_peer
+                : R.string.gboard_patches_nemotron_google;
+        rows.add(new GboardPatchesSettingsContract.DetailRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_provider),
+                GboardSettingsText.get(context, provider), true));
+        rows.add(new GboardPatchesSettingsContract.ToggleRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_preference),
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_choice),
+                true,
+                GboardAdvancedVoiceSettings.prefersNemotron(context),
+                preferred -> GboardAdvancedVoiceSettings.setPrefersNemotron(context, preferred)));
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            rows.add(new GboardPatchesSettingsContract.CommandRow(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_permission),
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_required),
+                    true,
+                    () -> GboardPatchesSettingsContract.requestRuntimePermission(
+                            host, Manifest.permission.RECORD_AUDIO, granted -> refreshSafely(host))));
+        }
+
+        if (progress >= 0) {
+            rows.add(new GboardPatchesSettingsContract.DetailRow(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_downloading),
+                    GboardSettingsText.format(context, R.string.gboard_patches_nemotron_download_progress, progress),
+                    true));
+        } else if (!localAvailable && !peerAvailable) {
+            if (GboardNemotronDictationRuntime.supportsLocalModel(context)) {
+                int summary = progress == DOWNLOAD_FAILED ? R.string.gboard_patches_nemotron_download_failed
+                        : R.string.gboard_patches_nemotron_download_summary;
+                rows.add(new GboardPatchesSettingsContract.CommandRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_download),
+                        GboardSettingsText.get(context, summary),
+                        true,
+                        () -> {
+                            startNemotronDownload(context.getApplicationContext());
+                            refreshSafely(host);
+                        }));
+            } else {
+                rows.add(new GboardPatchesSettingsContract.DetailRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_unsupported), true));
+            }
+        }
+        if (GboardNemotronDictationRuntime.supportsLocalModel(context)) {
+            rows.add(new GboardPatchesSettingsContract.ToggleRow(
+                    GboardSettingsText.get(context, R.string.gboard_patches_local_formatter_toggle),
+                    GboardSettingsText.get(context, R.string.gboard_patches_local_formatter_enabled_summary),
+                    true, GboardAdvancedVoiceSettings.formatsLocalDictation(context),
+                    enabled -> GboardAdvancedVoiceSettings.setFormatsLocalDictation(context, enabled)));
+            LocalDictationFormatter.Source source = GboardAdvancedVoiceSettings.lastDictationSource(context);
+            if (source != null) {
+                rows.add(new GboardPatchesSettingsContract.DetailRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_local_formatter_last_result),
+                        GboardSettingsText.get(context, source.label), true));
+            }
+            if (textProgress >= 0) {
+                rows.add(new GboardPatchesSettingsContract.DetailRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_local_formatter_downloading),
+                        GboardSettingsText.format(context,
+                                R.string.gboard_patches_nemotron_download_progress, textProgress), true));
+            } else if (!LocalDictationFormatter.installed(context)) {
+                int summary = textProgress == DOWNLOAD_FAILED
+                        ? R.string.gboard_patches_nemotron_download_failed
+                        : R.string.gboard_patches_local_formatter_download_summary;
+                rows.add(new GboardPatchesSettingsContract.CommandRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_local_formatter_download),
+                        GboardSettingsText.get(context, summary), true, () -> {
+                            startFormatterDownload(context.getApplicationContext());
+                            refreshSafely(host);
+                        }));
+            }
+        }
+        return rows;
+    }
+
+    private static CharSequence waveColorLabel(
+            Context context, GboardAdvancedVoiceSettings.WaveColor color) {
+        SpannableString label = new SpannableString(
+                "●  " + GboardSettingsText.get(context, color.label));
+        label.setSpan(new ForegroundColorSpan(color.argb), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new RelativeSizeSpan(2.1f), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
+    private static synchronized void startNemotronDownload(Context context) {
+        if (downloadProgress >= 0) return;
+        downloadProgress = 0;
+        Nemotron.WORKER.execute(() -> {
+            try {
+                Nemotron model = Nemotron.getInstance(context.getFilesDir());
+                if (!model.installed() && !GboardNemotronDictationRuntime.peerModelAvailable(context)) {
+                    model.install(percent -> downloadProgress = Math.min(99, percent));
+                }
+                downloadProgress = DOWNLOAD_IDLE;
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Could not download Nemotron", error);
+                downloadProgress = DOWNLOAD_FAILED;
+            }
+        });
+    }
+
+    private static synchronized void startFormatterDownload(Context context) {
+        if (formatterProgress >= 0) return;
+        formatterProgress = 0;
+        Nemotron.WORKER.execute(() -> {
+            try {
+                LocalDictationFormatter.install(context, percent -> formatterProgress = Math.min(99, percent));
+                formatterProgress = DOWNLOAD_IDLE;
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Could not download local dictation formatter", error);
+                formatterProgress = DOWNLOAD_FAILED;
+            }
+        });
     }
 
     private GboardPatchesSettingsContract.Screen buildErrorScreen() {

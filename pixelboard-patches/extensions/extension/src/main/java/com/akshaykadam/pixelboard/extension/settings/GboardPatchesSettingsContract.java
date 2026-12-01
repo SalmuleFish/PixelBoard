@@ -865,22 +865,22 @@ public final class GboardPatchesSettingsContract {
     }
 
     public static class SelectorRow extends Row {
-        private final String currentValue;
+        private final CharSequence currentValue;
         private final Runnable action;
 
-        public SelectorRow(CharSequence title, String summary, String currentValue,
+        public SelectorRow(CharSequence title, String summary, CharSequence currentValue,
                 boolean enabled, Runnable action) {
             this(title, summary, currentValue, enabled, action, null);
         }
 
-        public SelectorRow(CharSequence title, String summary, String currentValue,
+        public SelectorRow(CharSequence title, String summary, CharSequence currentValue,
                 boolean enabled, Runnable action, PreviewSpec previewSpec) {
             super(title, summary, enabled, previewSpec);
             this.currentValue = currentValue;
             this.action = action;
         }
 
-        public String getCurrentValue() {
+        public CharSequence getCurrentValue() {
             return currentValue;
         }
 

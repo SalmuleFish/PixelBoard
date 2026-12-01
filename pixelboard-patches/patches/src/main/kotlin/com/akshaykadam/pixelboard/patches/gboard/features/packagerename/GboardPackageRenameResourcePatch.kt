@@ -7,6 +7,8 @@
  */
 package com.akshaykadam.pixelboard.patches.gboard.features.packagerename
 
+import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.GBOARD_VOICE_SETTINGS_XML_PATHS
+import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.LOCAL_VOICE_TYPING_KEY
 import com.akshaykadam.pixelboard.patches.shared.ResourcePatchContext
 import com.akshaykadam.pixelboard.patches.shared.resourcePatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.ANDROID_NS
@@ -49,6 +51,15 @@ private fun applyManifestPackageOverride() = with(context) {
                     settingsDocuments = listOf(settingsDocument, legacySettingsDocument),
                 )
             }
+        }
+    }
+    for (path in GBOARD_VOICE_SETTINGS_XML_PATHS) {
+        if (!get(path, false).isFile) continue
+        document(path).use { voiceSettings ->
+            voiceSettings.documentElement.childElements("Preference")
+                .firstOrNull { it.androidAttribute("key")?.value == LOCAL_VOICE_TYPING_KEY }
+                ?.childElements("intent")?.firstOrNull()?.androidAttribute("targetPackage")
+                ?.value = GBOARD_PATCHED_PACKAGE_NAME
         }
     }
     applySpellCheckerXmlOverride()
@@ -365,10 +376,10 @@ internal fun applyGboardPackageRename(
         val currentCode = versionCodeAttr.value.toLongOrNull() ?: 0L
         if (currentCode in 176004200..176004237) {
             versionCodeAttr.value = "176004240"
-        } else if (currentCode == 176027078L) {
-            versionCodeAttr.value = "176027079"
-        } else if (currentCode in 176071766L..176071767L) {
-            versionCodeAttr.value = "176071768"
+        } else if (currentCode in 176027078L..176027081L) {
+            versionCodeAttr.value = "176027083"
+        } else if (currentCode in 176071766L..176071772L) {
+            versionCodeAttr.value = "176071781"
         }
     }
 

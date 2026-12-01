@@ -72,6 +72,7 @@ android {
     }
 
     defaultConfig {
+        minSdk = 26
         buildConfigField("String", "PATCH_AUTHOR", "\"Akshay Kadam\"")
         buildConfigField("String", "PATCH_AUTHOR_URL", "\"https://github.com/Akshayykadam\"")
         buildConfigField(
@@ -99,6 +100,9 @@ android {
 }
 
 dependencies {
+    implementation("org.k2fsa:sherpa-onnx:${libs.versions.sherpa.onnx.get()}@aar")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.20")
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
@@ -281,14 +285,24 @@ tasks.named("preBuild") {
     dependsOn(generateSettingsText)
 }
 
-tasks.named("syncExtension") {
+tasks.named<Sync>("syncExtension") {
+    eachFile {
+        if (file.name != "classes.dex") {
+            name = "pixelboard-patches-${file.nameWithoutExtension.removePrefix("classes")}.rve"
+        }
+    }
     doLast {
-        val extensionDex = layout.buildDirectory.asFileTree.matching {
-            include("**/extensions/pixelboard-patches.rve")
-        }.singleOrNull() ?: throw GradleException("PixelBoard extension dex was not generated")
-        val dexText = String(extensionDex.readBytes(), StandardCharsets.ISO_8859_1)
-        check(!dexText.contains("Lcom/android/tools/r8/RecordTag;")) {
-            "PixelBoard extension dex contains record classes without the required D8 global synthetic"
+        val extensionDexFiles = layout.buildDirectory.asFileTree.matching {
+            include("**/extensions/pixelboard-patches*.rve")
+        }.files
+        check(extensionDexFiles.any { it.name == "pixelboard-patches.rve" }) {
+            "PixelBoard extension dex was not generated"
+        }
+        extensionDexFiles.forEach { extensionDex ->
+            val dexText = String(extensionDex.readBytes(), StandardCharsets.ISO_8859_1)
+            check(!dexText.contains("Lcom/android/tools/r8/RecordTag;")) {
+                "PixelBoard extension dex contains record classes without the required D8 global synthetic"
+            }
         }
     }
 }

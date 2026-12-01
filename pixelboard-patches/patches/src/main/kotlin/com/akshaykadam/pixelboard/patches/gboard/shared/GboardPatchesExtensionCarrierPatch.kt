@@ -16,6 +16,13 @@ internal val gboardPatchesExtensionCarrierPatch = bytecodePatch(
 ) {
     execute {
         mergeBundledExtension(this, "extensions/pixelboard-patches.rve")
+        val loader = object {}.javaClass.classLoader
+        var index = 2
+        while (true) {
+            val extension = "extensions/pixelboard-patches-${index++}.rve"
+            if (loader.getResource(extension) == null) break
+            mergeBundledExtension(this, extension)
+        }
     }
 }
 

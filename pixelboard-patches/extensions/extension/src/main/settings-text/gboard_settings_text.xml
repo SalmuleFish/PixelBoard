@@ -673,6 +673,134 @@
         <translation locale="en">Behavior</translation>
         <translation locale="ar">السلوك</translation>
     </string>
+    <string name="gboard_patches_nemotron_title">
+        <translation locale="en">Nemotron 0.6B</translation>
+        <translation locale="es">Nemotron 0.6B</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_color">
+        <translation locale="en">Dictation wave color</translation>
+        <translation locale="es">Color de la onda de dictado</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_purple">
+        <translation locale="en">Soft purple</translation>
+        <translation locale="es">Morado suave</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_blue">
+        <translation locale="en">Blue</translation>
+        <translation locale="es">Azul</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_mint">
+        <translation locale="en">Mint</translation>
+        <translation locale="es">Verde menta</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_pink">
+        <translation locale="en">Pink</translation>
+        <translation locale="es">Rosa</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_coral">
+        <translation locale="en">Coral</translation>
+        <translation locale="es">Coral</translation>
+    </string>
+    <string name="gboard_patches_nemotron_provider">
+        <translation locale="en">Local model</translation>
+        <translation locale="es">Modelo local</translation>
+    </string>
+    <string name="gboard_patches_nemotron_local">
+        <translation locale="en">PixelBoard · Offline dictation in Spanish</translation>
+        <translation locale="es">PixelBoard · Dictado en español sin conexión</translation>
+    </string>
+    <string name="gboard_patches_nemotron_peer">
+        <translation locale="en">TransCrypting · Using its downloaded Spanish model</translation>
+        <translation locale="es">TransCrypting · Usa su modelo descargado en español</translation>
+    </string>
+    <string name="gboard_patches_nemotron_google">
+        <translation locale="en">Nemotron is unavailable. Dictation uses Google.</translation>
+        <translation locale="es">Nemotron no está disponible. El dictado usa Google.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_summary">
+        <translation locale="en">Offline dictation uses Nemotron when the model is available.</translation>
+        <translation locale="es">El dictado sin conexión usa Nemotron cuando el modelo está disponible.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_preference">
+        <translation locale="en">Prefer Nemotron when online</translation>
+        <translation locale="es">Preferir Nemotron con conexión</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_choice">
+        <translation locale="en">Turn off to use Google when online.</translation>
+        <translation locale="es">Desactívalo para usar Google cuando tengas internet.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_mic_permission">
+        <translation locale="en">Allow microphone access</translation>
+        <translation locale="es">Permitir acceso al micrófono</translation>
+    </string>
+    <string name="gboard_patches_nemotron_mic_required">
+        <translation locale="en">PixelBoard needs microphone access to dictate with Nemotron.</translation>
+        <translation locale="es">PixelBoard necesita acceso al micrófono para dictar con Nemotron.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download">
+        <translation locale="en">Download Nemotron</translation>
+        <translation locale="es">Descargar Nemotron</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_summary">
+        <translation locale="en">About 672 MB for offline dictation in Spanish.</translation>
+        <translation locale="es">Aproximadamente 672 MB para dictar en español sin conexión.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_downloading">
+        <translation locale="en">Downloading Nemotron…</translation>
+        <translation locale="es">Descargando Nemotron…</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_progress">
+        <translation locale="en">%1$d%%</translation>
+        <translation locale="es">%1$d%%</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_failed">
+        <translation locale="en">Download failed. Tap to try again.</translation>
+        <translation locale="es">No se pudo descargar el modelo. Toca para volver a intentar.</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_download">
+        <translation locale="en">Download LFM2.5-350M</translation>
+        <translation locale="es">Descargar LFM2.5-350M</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_download_summary">
+        <translation locale="en">219 MB for punctuation, lists and short definitions after Nemotron, offline.</translation>
+        <translation locale="es">219 MB para agregar puntuación, listas y definiciones breves después de Nemotron, sin conexión.</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_downloading">
+        <translation locale="en">Downloading LFM2.5-350M…</translation>
+        <translation locale="es">Descargando LFM2.5-350M…</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_toggle">
+        <translation locale="en">Polish and format dictation</translation>
+        <translation locale="es">Corregir y dar formato al dictado</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_enabled_summary">
+        <translation locale="en">Uses Gemini Nano Fast when AICore allows it. Falls back to LFM2.5-350M if installed.</translation>
+        <translation locale="es">Usa Gemini Nano Fast cuando AICore lo permite. Si tienes LFM2.5-350M, lo usa como alternativa.</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_last_result">
+        <translation locale="en">Last local dictation</translation>
+        <translation locale="es">Último dictado local</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_gemini">
+        <translation locale="en">Gemini Nano Fast</translation>
+        <translation locale="es">Gemini Nano Fast</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_lfm">
+        <translation locale="en">LFM2.5-350M</translation>
+        <translation locale="es">LFM2.5-350M</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_rules">
+        <translation locale="en">Basic formatting</translation>
+        <translation locale="es">Formato básico</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_raw">
+        <translation locale="en">Transcription only</translation>
+        <translation locale="es">Solo transcripción</translation>
+    </string>
+    <string name="gboard_patches_nemotron_unsupported">
+        <translation locale="en">Local dictation requires an ARM64 build on Android 8 or later.</translation>
+        <translation locale="es">El dictado local requiere una versión ARM64 en Android 8 o posterior.</translation>
+    </string>
     <string name="gboard_patches_advanced_voice_section_information">
         <translation locale="en">Information</translation>
         <translation locale="ar">معلومات</translation>
