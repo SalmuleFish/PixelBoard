@@ -377,9 +377,9 @@ internal fun applyGboardPackageRename(
         if (currentCode in 176004200..176004237) {
             versionCodeAttr.value = "176004240"
         } else if (currentCode in 176027078L..176027081L) {
-            versionCodeAttr.value = "176027082"
+            versionCodeAttr.value = "176027083"
         } else if (currentCode in 176071766L..176071772L) {
-            versionCodeAttr.value = "176071775"
+            versionCodeAttr.value = "176071776"
         }
     }
 

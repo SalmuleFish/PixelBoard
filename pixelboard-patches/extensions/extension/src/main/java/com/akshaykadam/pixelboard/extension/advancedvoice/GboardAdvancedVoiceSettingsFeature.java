@@ -13,6 +13,9 @@ import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 
 import java.io.IOException;
@@ -324,6 +327,24 @@ public final class GboardAdvancedVoiceSettingsFeature
     private List<GboardPatchesSettingsContract.Row> nemotronRows(
             GboardPatchesSettingsContract.FeatureHost host, Context context, int progress) {
         List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
+        var waveColor = GboardAdvancedVoiceSettings.waveColor(context);
+        rows.add(new GboardPatchesSettingsContract.SelectorRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_wave_color),
+                null, waveColorLabel(context, waveColor), true, () -> {
+                    waveColorsExpanded = !waveColorsExpanded;
+                    refreshSafely(host);
+                }));
+        if (waveColorsExpanded) {
+            for (var color : GboardAdvancedVoiceSettings.WaveColor.values()) {
+                rows.add(new GboardPatchesSettingsContract.RadioRow(
+                        waveColorLabel(context, color), null, true, color == waveColor, () -> {
+                            GboardAdvancedVoiceSettings.setWaveColor(context, color);
+                            waveColorsExpanded = false;
+                            refreshSafely(host);
+                        }));
+            }
+        }
+
         boolean localAvailable = GboardNemotronDictationRuntime.localModelAvailable(context);
         boolean peerAvailable = !localAvailable && GboardNemotronDictationRuntime.peerModelAvailable(context);
         int provider = localAvailable ? R.string.gboard_patches_nemotron_local
@@ -338,27 +359,6 @@ public final class GboardAdvancedVoiceSettingsFeature
                 true,
                 GboardAdvancedVoiceSettings.prefersNemotron(context),
                 preferred -> GboardAdvancedVoiceSettings.setPrefersNemotron(context, preferred)));
-        String waveColorTitle = GboardSettingsText.get(context, R.string.gboard_patches_nemotron_wave_color);
-        var waveColor = GboardAdvancedVoiceSettings.waveColor(context);
-        rows.add(new GboardPatchesSettingsContract.CommandRow(
-                waveColorTitle,
-                GboardSettingsText.get(context, waveColor.label),
-                true,
-                () -> {
-                    waveColorsExpanded = !waveColorsExpanded;
-                    refreshSafely(host);
-                }));
-        if (waveColorsExpanded) {
-            for (var color : GboardAdvancedVoiceSettings.WaveColor.values()) {
-                rows.add(new GboardPatchesSettingsContract.RadioRow(
-                        GboardSettingsText.get(context, color.label), null, true, color == waveColor,
-                        () -> {
-                            GboardAdvancedVoiceSettings.setWaveColor(context, color);
-                            waveColorsExpanded = false;
-                            refreshSafely(host);
-                        }));
-            }
-        }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             rows.add(new GboardPatchesSettingsContract.CommandRow(
                     GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_permission),
@@ -392,6 +392,14 @@ public final class GboardAdvancedVoiceSettingsFeature
             }
         }
         return rows;
+    }
+
+    private static CharSequence waveColorLabel(
+            Context context, GboardAdvancedVoiceSettings.WaveColor color) {
+        SpannableString label = new SpannableString(
+                "●  " + GboardSettingsText.get(context, color.label));
+        label.setSpan(new ForegroundColorSpan(color.argb), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
     }
 
     private static synchronized void startNemotronDownload(Context context) {

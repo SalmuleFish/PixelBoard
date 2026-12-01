@@ -4515,7 +4515,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     private LinearLayout buildSelectorSupportLine(
             GboardPatchesSettingsContract.SelectorRow rowModel) {
         boolean hasCurrentValue =
-                rowModel.getCurrentValue() != null && !rowModel.getCurrentValue().isEmpty();
+                !TextUtils.isEmpty(rowModel.getCurrentValue());
         View previewButton = buildPreviewButton(rowModel);
         if (!hasCurrentValue && previewButton == null) {
             return null;
@@ -4583,7 +4583,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         return labelView;
     }
 
-    private TextView buildCurrentValueChip(String text) {
+    private TextView buildCurrentValueChip(CharSequence text) {
         TextView chipView = new TextView(this);
         chipView.setText(text);
         chipView.setTextColor(palette.accent);
