@@ -13,6 +13,7 @@ import android.content.res.Configuration;
 import android.os.Build;
 import android.util.Log;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -32,6 +33,9 @@ public final class GboardAdvancedVoiceSettingsFeature
             "https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-4-1-985164140-release/";
     private static final String ADVANCED_VOICE_GITHUB_URL =
             "https://github.com/Akshayykadam/PixelBoard";
+    private static final int DOWNLOAD_IDLE = -1;
+    private static final int DOWNLOAD_FAILED = -2;
+    private static volatile int downloadProgress = DOWNLOAD_IDLE;
 
     private final String entryTitle;
     private final String entrySummary;
@@ -211,6 +215,9 @@ public final class GboardAdvancedVoiceSettingsFeature
                     ? "null"
                     : offlineSpeechLanguages.getStatus()));
 
+            int progress = downloadProgress;
+            List<GboardPatchesSettingsContract.Row> nemotronRows = nemotronRows(host, context, progress);
+
             List<GboardPatchesSettingsContract.Row> behaviorRows =
                     new ArrayList<GboardPatchesSettingsContract.Row>();
             behaviorRows.add(new GboardPatchesSettingsContract.ToggleRow(
@@ -270,6 +277,9 @@ public final class GboardAdvancedVoiceSettingsFeature
                     Collections.emptyList(),
                     Arrays.asList(
                             new GboardPatchesSettingsContract.Section(
+                                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
+                                    nemotronRows),
+                            new GboardPatchesSettingsContract.Section(
                                     sectionBehavior,
                                     behaviorRows),
                             new GboardPatchesSettingsContract.Section(
@@ -284,12 +294,68 @@ public final class GboardAdvancedVoiceSettingsFeature
                             new GboardPatchesSettingsContract.Section(
                                     null,
                                     githubStarRows)),
-                    GboardPatchesSettingsContract.RefreshPolicy.none(),
+                    progress >= 0 ? GboardPatchesSettingsContract.RefreshPolicy.fullScreen(1000L)
+                            : GboardPatchesSettingsContract.RefreshPolicy.none(),
                     GboardPatchesSettingsContract.PanelStyle.FLAT);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to render Advanced Voice Typing settings screen", throwable);
             return buildErrorScreen();
         }
+    }
+
+    private List<GboardPatchesSettingsContract.Row> nemotronRows(
+            GboardPatchesSettingsContract.FeatureHost host, Context context, int progress) {
+        List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
+        boolean localAvailable = GboardNemotronDictationRuntime.localModelAvailable(context);
+        boolean peerAvailable = !localAvailable && GboardNemotronDictationRuntime.peerModelAvailable(context);
+        int provider = localAvailable ? R.string.gboard_patches_nemotron_local
+                : peerAvailable ? R.string.gboard_patches_nemotron_peer
+                : R.string.gboard_patches_nemotron_google;
+        rows.add(new GboardPatchesSettingsContract.DetailRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_provider),
+                GboardSettingsText.get(context, provider), true));
+
+        if (progress >= 0) {
+            rows.add(new GboardPatchesSettingsContract.DetailRow(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_downloading),
+                    GboardSettingsText.format(context, R.string.gboard_patches_nemotron_download_progress, progress),
+                    true));
+        } else if (!localAvailable && !peerAvailable) {
+            if (GboardNemotronDictationRuntime.supportsLocalModel(context)) {
+                int summary = progress == DOWNLOAD_FAILED ? R.string.gboard_patches_nemotron_download_failed
+                        : R.string.gboard_patches_nemotron_download_summary;
+                rows.add(new GboardPatchesSettingsContract.CommandRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_download),
+                        GboardSettingsText.get(context, summary),
+                        true,
+                        () -> {
+                            startNemotronDownload(context.getApplicationContext());
+                            refreshSafely(host);
+                        }));
+            } else {
+                rows.add(new GboardPatchesSettingsContract.DetailRow(
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
+                        GboardSettingsText.get(context, R.string.gboard_patches_nemotron_unsupported), true));
+            }
+        }
+        return rows;
+    }
+
+    private static synchronized void startNemotronDownload(Context context) {
+        if (downloadProgress >= 0) return;
+        downloadProgress = 0;
+        Nemotron.WORKER.execute(() -> {
+            try {
+                Nemotron model = Nemotron.getInstance(context.getFilesDir());
+                if (!model.installed() && !GboardNemotronDictationRuntime.peerModelAvailable(context)) {
+                    model.install(percent -> downloadProgress = Math.min(99, percent));
+                }
+                downloadProgress = DOWNLOAD_IDLE;
+            } catch (IOException | RuntimeException error) {
+                Log.w(TAG, "Could not download Nemotron", error);
+                downloadProgress = DOWNLOAD_FAILED;
+            }
+        });
     }
 
     private GboardPatchesSettingsContract.Screen buildErrorScreen() {

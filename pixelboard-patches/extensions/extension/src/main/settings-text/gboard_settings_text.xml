@@ -673,6 +673,50 @@
         <translation locale="en">Behavior</translation>
         <translation locale="ar">السلوك</translation>
     </string>
+    <string name="gboard_patches_nemotron_title">
+        <translation locale="en">Nemotron 0.6B</translation>
+        <translation locale="es">Nemotron 0.6B</translation>
+    </string>
+    <string name="gboard_patches_nemotron_provider">
+        <translation locale="en">Dictation provider</translation>
+        <translation locale="es">Proveedor de dictado</translation>
+    </string>
+    <string name="gboard_patches_nemotron_local">
+        <translation locale="en">PixelBoard · Offline dictation in Spanish</translation>
+        <translation locale="es">PixelBoard · Dictado en español sin conexión</translation>
+    </string>
+    <string name="gboard_patches_nemotron_peer">
+        <translation locale="en">TransCrypting · Using its downloaded Spanish model</translation>
+        <translation locale="es">TransCrypting · Usa su modelo descargado en español</translation>
+    </string>
+    <string name="gboard_patches_nemotron_google">
+        <translation locale="en">Google · Nemotron is unavailable</translation>
+        <translation locale="es">Google · Nemotron aún no está disponible</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download">
+        <translation locale="en">Download Nemotron</translation>
+        <translation locale="es">Descargar Nemotron</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_summary">
+        <translation locale="en">About 672 MB for offline dictation in Spanish.</translation>
+        <translation locale="es">Aproximadamente 672 MB para dictar en español sin conexión.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_downloading">
+        <translation locale="en">Downloading Nemotron…</translation>
+        <translation locale="es">Descargando Nemotron…</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_progress">
+        <translation locale="en">%1$d%%</translation>
+        <translation locale="es">%1$d%%</translation>
+    </string>
+    <string name="gboard_patches_nemotron_download_failed">
+        <translation locale="en">Download failed. Tap to try again.</translation>
+        <translation locale="es">No se pudo descargar el modelo. Toca para volver a intentar.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_unsupported">
+        <translation locale="en">Local dictation requires an ARM64 build on Android 8 or later.</translation>
+        <translation locale="es">El dictado local requiere una versión ARM64 en Android 8 o posterior.</translation>
+    </string>
     <string name="gboard_patches_advanced_voice_section_information">
         <translation locale="en">Information</translation>
         <translation locale="ar">معلومات</translation>

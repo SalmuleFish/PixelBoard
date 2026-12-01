@@ -5,6 +5,7 @@ smali = "d92701d947"
 gson = "2.14.0"
 ftpserver = "1.2.1"
 apache-mina = "2.2.9"
+sherpa-onnx = "2.0.3"
 
 [libraries]
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }

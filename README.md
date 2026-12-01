@@ -51,7 +51,9 @@ Además del endurecimiento de seguridad y privacidad, este fork incluye las últ
 
 ### Dictado local con Nemotron
 
-En Android 12 o posterior con Gboard 18.5.3 o 18.6.3, PixelBoard usa el modelo de español de TransCrypting si está instalada una versión que incluye el servicio de dictado. Activa **Advanced Voice Typing** al aplicar el parche y permite el micrófono en PixelBoard. Toca el micrófono para empezar y vuelve a tocarlo para insertar la transcripción en el campo activo. Nemotron se carga mientras hablas y reutiliza el modelo descargado en TransCrypting. Después de dictar, PixelBoard mantiene la conexión durante un minuto para reutilizar el modelo en memoria.
+En Gboard 18.5.3 o 18.6.3 para ARM64, activa **Advanced Voice Typing** al aplicar el parche y concede a PixelBoard el permiso de micrófono. En **Ajustes avanzados → Advanced Voice Typing**, pulsa **Descargar Nemotron** para instalar el modelo de español (unos 672 MB). En Android 12 o posterior, las versiones compatibles de PixelBoard y TransCrypting pueden usar el modelo descargado por cualquiera de las dos apps. La app que lo descargó conserva los archivos.
+
+Toca el micrófono para empezar y vuelve a tocarlo para insertar la transcripción. Nemotron se carga mientras hablas y PixelBoard mantiene la conexión durante un minuto después de dictar.
 
 ---
 
@@ -79,7 +81,8 @@ PixelBoard/
 
 ### Requisitos Previos
 1. **Java 21 o superior** instalado (`java -version`).
-2. **Android SDK Build-Tools** (`apksigner` y `keytool`, incluidos con Android Studio o Command Line Tools).
+2. **Android SDK Build-Tools 35 o superior** (`apksigner` y `zipalign`).
+3. **Python 3** para preparar y firmar el APK.
 
 ---
 
@@ -155,7 +158,6 @@ Si prefieres ejecutar el proceso manualmente paso a paso:
 ```powershell
 $inputFile = (Get-ChildItem "input\*" -Include *.apk, *.apkm | Select-Object -First 1).FullName
 $ksPass = (Get-Content "tools\patcher-data\private-local.pass" -Raw).Trim()
-$apksigner = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\apksigner.bat" # Ajusta la versión de build-tools si es distinta
 
 # 1. Aplicar los 5 parches sobre el APK/APKM de entrada
 java -jar "tools\patcher.jar" patch `
@@ -170,19 +172,10 @@ java -jar "tools\patcher.jar" patch `
   -e "Add Gboard Signature Bypass" `
   "$inputFile"
 
-# 2. Firmar el APK con tu llave privada local
-& $apksigner sign `
-  --ks "tools\patcher-data\private-local.jks" `
-  --ks-key-alias "pixelboard_local" `
-  --ks-pass "pass:$ksPass" `
-  --key-pass "pass:$ksPass" `
-  --out "output\PixelBoard.apk" `
-  "output\PixelBoard-unsigned.apk"
-
-Remove-Item -Force "output\PixelBoard-unsigned.apk", "output\*.idsig" -ErrorAction SilentlyContinue
-
-# 3. Verificar la firma del APK generado
-& $apksigner verify --verbose --print-certs "output\PixelBoard.apk"
+# 2. Alinear, firmar y verificar el APK
+python "tools\sanitize_apk_resources.py" "output\PixelBoard-unsigned.apk" $inputFile "tools\patcher-data\private-local.jks" $ksPass pixelboard_local
+if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar el APK" }
+Move-Item -Force "output\PixelBoard-unsigned.apk" "output\PixelBoard.apk"
 ```
 
 #### En Linux / macOS (Bash):
@@ -203,17 +196,10 @@ java -jar tools/patcher.jar patch \
   -e "Add Gboard Signature Bypass" \
   "$INPUT_FILE"
 
-# 2. Firmar con apksigner
-apksigner sign \
-  --ks "tools/patcher-data/private-local.jks" \
-  --ks-key-alias "pixelboard_local" \
-  --ks-pass "pass:$KS_PASS" \
-  --key-pass "pass:$KS_PASS" \
-  --out "output/PixelBoard.apk" \
-  "output/PixelBoard-unsigned.apk"
-
-rm -f output/PixelBoard-unsigned.apk output/*.idsig
-apksigner verify --verbose --print-certs output/PixelBoard.apk
+# 2. Alinear, firmar y verificar el APK
+python3 tools/sanitize_apk_resources.py output/PixelBoard-unsigned.apk "$INPUT_FILE" \
+  tools/patcher-data/private-local.jks "$KS_PASS" pixelboard_local &&
+  mv output/PixelBoard-unsigned.apk output/PixelBoard.apk
 ```
 
 ### ¿Dónde sale el resultado final?

@@ -93,6 +93,10 @@ val runtimeAbiOutputDirectories = syncExtensionTasks.map { task ->
     task.map { it.outputs.files.singleFile }
 }
 val compiledPatchClasses = layout.buildDirectory.dir("classes/kotlin/main")
+val sherpaOnnxAar = configurations.create("sherpaOnnxAar") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 
 configurations.named(patchMetadataSourceSet.implementationConfigurationName) {
     extendsFrom(configurations["implementation"])
@@ -177,6 +181,7 @@ sourceSets.named("main") {
 
 dependencies {
     implementation(libs.gson)
+    add(sherpaOnnxAar.name, "org.k2fsa:sherpa-onnx:${libs.versions.sherpa.onnx.get()}@aar")
     add(bindingCompilerSourceSet.implementationConfigurationName, libs.gson)
     add(patchMetadataSourceSet.implementationConfigurationName, libs.gson)
     testImplementation(libs.gson)
@@ -198,6 +203,10 @@ tasks {
 
     val mppJar = named<Jar>("jar") {
         dependsOn(verifyGboardCapabilityWiring)
+        from({ zipTree(sherpaOnnxAar.singleFile) }) {
+            include("jni/arm64-v8a/libonnxruntime.so", "jni/arm64-v8a/libsherpa-onnx-jni.so")
+            into("nemotron")
+        }
     }
 
     named<Test>("test") {

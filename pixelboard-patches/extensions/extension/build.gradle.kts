@@ -99,6 +99,8 @@ android {
 }
 
 dependencies {
+    implementation("org.k2fsa:sherpa-onnx:${libs.versions.sherpa.onnx.get()}@aar")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.20")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

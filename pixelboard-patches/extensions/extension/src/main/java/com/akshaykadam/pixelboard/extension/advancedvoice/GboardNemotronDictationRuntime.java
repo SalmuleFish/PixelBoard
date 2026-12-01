@@ -18,6 +18,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.speech.SpeechRecognizer;
@@ -29,10 +30,12 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 
 public final class GboardNemotronDictationRuntime implements ServiceConnection {
-    private static final ComponentName NEMOTRON = new ComponentName(
+    private static final ComponentName TRANSCRYPTING_SERVICE = new ComponentName(
             "app.transcrypting.mobile", "app.transcrypting.mobile.NemotronDictationService");
+    private static final String TRANSCRYPTING_AUTHORITY = "app.transcrypting.mobile.nemotron";
     private static final int START = 1;
     private static final int READY = 1;
     private static final int RESULT = 2;
@@ -68,7 +71,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             active.stop();
             return true;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                 || ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         != PackageManager.PERMISSION_GRANTED) {
             return false;
@@ -76,17 +79,58 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         InputConnection connection = ime.getCurrentInputConnection();
         EditorInfo editor = ime.getCurrentInputEditorInfo();
         if (connection == null || editor == null || !acceptsDictation(editor.inputType)) return false;
+        var session = new GboardNemotronDictationRuntime(ime, connection);
+        if (localModelAvailable(session.context) && session.bind(localService(session.context))) {
+            return true;
+        }
+        return peerModelAvailable(session.context) && session.bind(TRANSCRYPTING_SERVICE);
+    }
+
+    static boolean supportsLocalModel(Context context) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && Process.is64Bit()
+                && Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a")
+                && isServiceEnabled(context, localService(context));
+    }
+
+    static boolean localModelAvailable(Context context) {
+        return supportsLocalModel(context) && Nemotron.getInstance(context.getFilesDir()).installed();
+    }
+
+    static boolean peerModelAvailable(Context context) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && isServiceEnabled(context, TRANSCRYPTING_SERVICE)
+                && NemotronDictationService.remoteAvailable(context, TRANSCRYPTING_AUTHORITY);
+    }
+
+    private static ComponentName localService(Context context) {
+        return new ComponentName(context, NemotronDictationService.class);
+    }
+
+    private static boolean isServiceEnabled(Context context, ComponentName component) {
         try {
-            if (!ime.getPackageManager().getServiceInfo(NEMOTRON, 0).enabled) return false;
-            var session = new GboardNemotronDictationRuntime(ime, connection);
-            session.bound = session.context.bindService(new Intent().setComponent(NEMOTRON),
-                    session, Context.BIND_AUTO_CREATE);
-            if (!session.bound) return false;
-            active = session;
+            return context.getPackageManager().getServiceInfo(component, 0).enabled;
         } catch (PackageManager.NameNotFoundException | SecurityException error) {
             return false;
         }
-        return true;
+    }
+
+    private boolean bind(ComponentName component) {
+        try {
+            bound = context.bindService(new Intent().setComponent(component), this,
+                    Context.BIND_AUTO_CREATE);
+            if (bound) active = this;
+            return bound;
+        } catch (SecurityException error) {
+            return false;
+        } finally {
+            if (!bound) {
+                try {
+                    context.unbindService(this);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
     }
 
     public static void cancel() {
@@ -234,7 +278,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         if (active != this) return;
         finish(error == SpeechRecognizer.ERROR_NO_MATCH);
         show(switch (error) {
-            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Descarga Nemotron en TransCrypting.";
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Revisa el modelo Nemotron en los ajustes de PixelBoard.";
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permite el micrófono para dictar.";
             case SpeechRecognizer.ERROR_NO_MATCH -> "Nemotron no detectó voz.";
             default -> "No se pudo completar el dictado con Nemotron.";
