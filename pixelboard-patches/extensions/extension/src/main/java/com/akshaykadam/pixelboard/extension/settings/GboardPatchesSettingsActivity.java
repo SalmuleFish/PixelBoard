@@ -108,6 +108,7 @@ import java.util.concurrent.RejectedExecutionException;
 
 import com.akshaykadam.pixelboard.extension.R;
 import com.akshaykadam.pixelboard.extension.BuildConfig;
+import com.akshaykadam.pixelboard.extension.advancedvoice.GboardAdvancedVoiceSettingsFeature;
 import com.akshaykadam.pixelboard.extension.settings.keyboardpreview.GboardKeyboardPreviewController;
 
 public final class GboardPatchesSettingsActivity extends Activity
@@ -115,6 +116,8 @@ public final class GboardPatchesSettingsActivity extends Activity
     private static final String TAG = "GboardPatches";
     public static final String EXTRA_NAVIGATION_PATH =
             "com.akshaykadam.pixelboard.extension.extra.PATCHES_NAVIGATION_PATH";
+    private static final String ACTION_LOCAL_VOICE_TYPING =
+            "com.akshaykadam.pixelboard.OPEN_LOCAL_VOICE_TYPING";
     private static final String ENTER_PREF_HEADER_EXTRA = "ENTER_PREF_HEADER";
     private static final String GBOARD_SETTINGS_ACTIVITY_CLASS =
             "com.google.android.apps.inputmethod.latin.preference.SettingsActivity";
@@ -2940,7 +2943,11 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (intent == null) {
             return false;
         }
-        standaloneFeatureMode = false;
+        standaloneFeatureMode = ACTION_LOCAL_VOICE_TYPING.equals(intent.getAction());
+        if (standaloneFeatureMode) {
+            runOnUiThread(() -> openFeaturePath(new GboardAdvancedVoiceSettingsFeature(this, true)));
+            return true;
+        }
         if (restoreNavigationPathFromIntent(intent)) {
             return true;
         }

@@ -7,7 +7,9 @@
  */
 package com.akshaykadam.pixelboard.extension.advancedvoice;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.os.Build;
@@ -37,6 +39,8 @@ public final class GboardAdvancedVoiceSettingsFeature
     private static final int DOWNLOAD_FAILED = -2;
     private static volatile int downloadProgress = DOWNLOAD_IDLE;
 
+    private final boolean localOnly;
+    private boolean waveColorsExpanded;
     private final String entryTitle;
     private final String entrySummary;
     private final String headerBadge;
@@ -80,14 +84,20 @@ public final class GboardAdvancedVoiceSettingsFeature
     private final String payloadUnknownRequirementSummary;
 
     public GboardAdvancedVoiceSettingsFeature(Context context) {
-        entryTitle = GboardSettingsText.get(context,
+        this(context, false);
+    }
+
+    public GboardAdvancedVoiceSettingsFeature(Context context, boolean localOnly) {
+        this.localOnly = localOnly;
+        entryTitle = localOnly ? "Local Voice Typing" : GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_title);
         entrySummary = GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_summary);
         headerBadge = GboardSettingsText.get(context,
                 R.string.gboard_patches_header_badge);
         headerSummary = GboardSettingsText.get(context,
-                R.string.gboard_patches_advanced_voice_header_summary);
+                localOnly ? R.string.gboard_patches_nemotron_online_summary
+                        : R.string.gboard_patches_advanced_voice_header_summary);
         errorTitle = GboardSettingsText.get(context,
                 R.string.gboard_patches_advanced_voice_error_title);
         errorSummary = GboardSettingsText.get(context,
@@ -183,7 +193,7 @@ public final class GboardAdvancedVoiceSettingsFeature
 
     @Override
     public boolean requiresOfflineSpeechLanguages() {
-        return true;
+        return !localOnly;
     }
 
     @Override
@@ -195,6 +205,20 @@ public final class GboardAdvancedVoiceSettingsFeature
             }
 
             Context context = host.getContext();
+            int progress = downloadProgress;
+            GboardPatchesSettingsContract.Section localModel = new GboardPatchesSettingsContract.Section(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
+                    nemotronRows(host, context, progress));
+            GboardPatchesSettingsContract.RefreshPolicy refreshPolicy = progress >= 0
+                    ? GboardPatchesSettingsContract.RefreshPolicy.fullScreen(1000L)
+                    : GboardPatchesSettingsContract.RefreshPolicy.none();
+            if (localOnly) {
+                return new GboardPatchesSettingsContract.Screen(
+                        entryTitle, headerBadge, entryTitle, headerSummary, Collections.emptyList(),
+                        Collections.singletonList(localModel), refreshPolicy,
+                        GboardPatchesSettingsContract.PanelStyle.FLAT);
+            }
+
             SharedPreferences preferences = GboardAdvancedVoiceSettings.preferences(context);
             GboardAdvancedVoiceSettings.ensureDefaults(preferences);
             boolean enabled = GboardAdvancedVoiceSettings.readEnabled(preferences);
@@ -214,9 +238,6 @@ public final class GboardAdvancedVoiceSettingsFeature
                     + (offlineSpeechLanguages == null
                     ? "null"
                     : offlineSpeechLanguages.getStatus()));
-
-            int progress = downloadProgress;
-            List<GboardPatchesSettingsContract.Row> nemotronRows = nemotronRows(host, context, progress);
 
             List<GboardPatchesSettingsContract.Row> behaviorRows =
                     new ArrayList<GboardPatchesSettingsContract.Row>();
@@ -276,9 +297,7 @@ public final class GboardAdvancedVoiceSettingsFeature
                     headerSummary,
                     Collections.emptyList(),
                     Arrays.asList(
-                            new GboardPatchesSettingsContract.Section(
-                                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_title),
-                                    nemotronRows),
+                            localModel,
                             new GboardPatchesSettingsContract.Section(
                                     sectionBehavior,
                                     behaviorRows),
@@ -294,8 +313,7 @@ public final class GboardAdvancedVoiceSettingsFeature
                             new GboardPatchesSettingsContract.Section(
                                     null,
                                     githubStarRows)),
-                    progress >= 0 ? GboardPatchesSettingsContract.RefreshPolicy.fullScreen(1000L)
-                            : GboardPatchesSettingsContract.RefreshPolicy.none(),
+                    refreshPolicy,
                     GboardPatchesSettingsContract.PanelStyle.FLAT);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to render Advanced Voice Typing settings screen", throwable);
@@ -314,6 +332,41 @@ public final class GboardAdvancedVoiceSettingsFeature
         rows.add(new GboardPatchesSettingsContract.DetailRow(
                 GboardSettingsText.get(context, R.string.gboard_patches_nemotron_provider),
                 GboardSettingsText.get(context, provider), true));
+        rows.add(new GboardPatchesSettingsContract.ToggleRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_preference),
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_choice),
+                true,
+                GboardAdvancedVoiceSettings.prefersNemotron(context),
+                preferred -> GboardAdvancedVoiceSettings.setPrefersNemotron(context, preferred)));
+        String waveColorTitle = GboardSettingsText.get(context, R.string.gboard_patches_nemotron_wave_color);
+        var waveColor = GboardAdvancedVoiceSettings.waveColor(context);
+        rows.add(new GboardPatchesSettingsContract.CommandRow(
+                waveColorTitle,
+                GboardSettingsText.get(context, waveColor.label),
+                true,
+                () -> {
+                    waveColorsExpanded = !waveColorsExpanded;
+                    refreshSafely(host);
+                }));
+        if (waveColorsExpanded) {
+            for (var color : GboardAdvancedVoiceSettings.WaveColor.values()) {
+                rows.add(new GboardPatchesSettingsContract.RadioRow(
+                        GboardSettingsText.get(context, color.label), null, true, color == waveColor,
+                        () -> {
+                            GboardAdvancedVoiceSettings.setWaveColor(context, color);
+                            waveColorsExpanded = false;
+                            refreshSafely(host);
+                        }));
+            }
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            rows.add(new GboardPatchesSettingsContract.CommandRow(
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_permission),
+                    GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_required),
+                    true,
+                    () -> GboardPatchesSettingsContract.requestRuntimePermission(
+                            host, Manifest.permission.RECORD_AUDIO, granted -> refreshSafely(host))));
+        }
 
         if (progress >= 0) {
             rows.add(new GboardPatchesSettingsContract.DetailRow(

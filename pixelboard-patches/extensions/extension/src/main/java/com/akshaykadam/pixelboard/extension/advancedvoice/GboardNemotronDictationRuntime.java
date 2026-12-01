@@ -7,10 +7,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
-import android.inputmethodservice.InputMethodService;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -21,13 +22,17 @@ import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.speech.SpeechRecognizer;
-import android.text.InputType;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputConnection;
-import android.widget.Toast;
+import android.util.Log;
+import android.view.View;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
@@ -43,12 +48,14 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final int SAMPLE_RATE = 16_000;
     private static final long MAX_CAPTURE_MS = 60_000;
     private static final long KEEP_WARM_MS = 60_000;
-    private static GboardNemotronDictationRuntime active;
+    private static volatile GboardNemotronDictationRuntime active;
     private static GboardNemotronDictationRuntime retained;
+    private static PorterDuffColorFilter waveFilter;
+    private static int waveFilterColor;
 
-    private final InputMethodService ime;
     private final Context context;
-    private InputConnection connection;
+    private final NativeCallbacks callbacks;
+    private final byte[] replay;
     private final Handler main = new Handler(Looper.getMainLooper(), this::handleReply);
     private final Messenger client = new Messenger(main);
     private final Runnable releaseBinding = this::unbind;
@@ -58,32 +65,40 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private boolean recording;
     private volatile boolean stopping;
     private volatile boolean cancelled;
-    private Toast status;
 
-    private GboardNemotronDictationRuntime(InputMethodService ime, InputConnection connection) {
-        this.ime = ime;
-        this.context = ime.getApplicationContext();
-        this.connection = connection;
+    private GboardNemotronDictationRuntime(Context context, NativeCallbacks callbacks, byte[] replay) {
+        this.context = context;
+        this.callbacks = callbacks;
+        this.replay = replay;
     }
 
-    public static boolean onMicPressed(InputMethodService ime) {
-        if (active != null) {
-            active.stop();
-            return true;
-        }
+    public static boolean shouldUseNemotron(Context context) {
+        return selectedService(context) != null;
+    }
+
+    public static Object createRecognizer(Context context, Class<?> recognizer, Object type) {
+        Context application = context.getApplicationContext();
+        ComponentName service = selectedService(application);
+        if (service == null) return null;
+        return Proxy.newProxyInstance(recognizer.getClassLoader(), new Class<?>[]{recognizer},
+                new NativeRecognizer(application, service, type));
+    }
+
+    private static ComponentName selectedService(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
-                || ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                        != PackageManager.PERMISSION_GRANTED) {
-            return false;
-        }
-        InputConnection connection = ime.getCurrentInputConnection();
-        EditorInfo editor = ime.getCurrentInputEditorInfo();
-        if (connection == null || editor == null || !acceptsDictation(editor.inputType)) return false;
-        var session = new GboardNemotronDictationRuntime(ime, connection);
-        if (localModelAvailable(session.context) && session.bind(localService(session.context))) {
-            return true;
-        }
-        return peerModelAvailable(session.context) && session.bind(TRANSCRYPTING_SERVICE);
+                || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED
+                || !prefersLocal(context)) return null;
+        if (localModelAvailable(context)) return localService(context);
+        return peerModelAvailable(context) ? TRANSCRYPTING_SERVICE : null;
+    }
+
+    private static boolean prefersLocal(Context context) {
+        if (GboardAdvancedVoiceSettings.prefersNemotron(context)) return true;
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities network = connectivity == null
+                ? null : connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
+        return network == null || !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     static boolean supportsLocalModel(Context context) {
@@ -133,17 +148,149 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
     }
 
-    public static void cancel() {
-        if (active != null) active.finish(false);
+    private static final class NativeRecognizer implements InvocationHandler {
+        private final Context context;
+        private final ComponentName service;
+        private final Object type;
+        private final Handler main = new Handler(Looper.getMainLooper());
+        private GboardNemotronDictationRuntime session;
+
+        NativeRecognizer(Context context, ComponentName service, Object type) {
+            this.context = context;
+            this.service = service;
+            this.type = type;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) {
+            if (method.getDeclaringClass() == Object.class) {
+                return switch (method.getName()) {
+                    case "equals" -> proxy == args[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> "PixelBoard Nemotron";
+                };
+            }
+            if (method.getReturnType().isInstance(type)) return type;
+            if (method.getReturnType() == byte[].class) return new byte[0];
+            int count = method.getParameterCount();
+            if (count == 3 || count == 4) {
+                NativeCallbacks callbacks = new NativeCallbacks(
+                        method.getParameterTypes()[count - 1], args[count - 1]);
+                byte[] replay = count == 4 ? (byte[]) args[0] : null;
+                main.post(() -> {
+                    if (active != null) active.finish(false);
+                    session = new GboardNemotronDictationRuntime(context, callbacks, replay);
+                    if (!session.bind(service)) callbacks.error("OTHER");
+                });
+            } else {
+                main.post(() -> {
+                    if (session == null || active != session) return;
+                    if (count == 1) session.stop();
+                    else session.finish(false);
+                });
+            }
+            return null;
+        }
     }
 
-    private static boolean acceptsDictation(int inputType) {
-        int type = inputType & InputType.TYPE_MASK_CLASS;
-        int variation = inputType & InputType.TYPE_MASK_VARIATION;
-        return type == InputType.TYPE_CLASS_TEXT
-                && variation != InputType.TYPE_TEXT_VARIATION_PASSWORD
-                && variation != InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                && variation != InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+    private static final class NativeCallbacks {
+        private final Class<?> type;
+        private final Object callback;
+
+        NativeCallbacks(Class<?> type, Object callback) {
+            this.type = type;
+            this.callback = callback;
+        }
+
+        void emit(String method) {
+            emit(method, new Class<?>[0]);
+        }
+
+        void level(int level) {
+            emit("e", new Class<?>[]{int.class}, level);
+        }
+
+        void error(String name) {
+            try {
+                Method error = callbackMethod("b");
+                for (Object value : error.getParameterTypes()[0].getEnumConstants()) {
+                    if (((Enum<?>) value).name().equals(name)) {
+                        error.invoke(callback, value);
+                        return;
+                    }
+                }
+            } catch (ReflectiveOperationException error) {
+                Log.e("PixelBoardNemotron", "Rambler error callback failed", error);
+            }
+            emit("i");
+        }
+
+        void result(String text) {
+            try {
+                Method receive = callbackMethod("j");
+                Class<?> resultType = receive.getParameterTypes()[0];
+                boolean latest = resultType.getName().equals("aaks");
+                String builderFactory = latest ? "n" : "l";
+                Class<?> spanType = Class.forName(latest ? "aakw" : "aary", false, type.getClassLoader());
+                Class<?> actionType = spanType.getField("j").getType();
+                Object action = builder(actionType, builderFactory);
+                Object actionMessage = draft(action);
+                actionType.getField("b").setInt(actionMessage, 0x09);
+                actionType.getField("c").setInt(actionMessage, 2);
+                actionType.getField("d").set(actionMessage, text);
+
+                Object span = builder(spanType, builderFactory);
+                Object spanMessage = draft(span);
+                spanType.getField("b").setInt(spanMessage, 0x43);
+                spanType.getField("c").set(spanMessage, text);
+                spanType.getField("d").setBoolean(spanMessage, true);
+                spanType.getField("j").set(spanMessage, build(action));
+
+                Object result = builder(resultType, builderFactory);
+                result.getClass().getMethod(latest ? "cg" : "ch", spanType).invoke(result, build(span));
+                receive.invoke(callback, build(result));
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                Log.e("PixelBoardNemotron", "Rambler transcript could not be delivered", error);
+                error("OTHER");
+                return;
+            }
+            emit("i");
+        }
+
+        private static Object builder(Class<?> message, String factory) throws ReflectiveOperationException {
+            return message.getMethod(factory).invoke(message.getField("a").get(null));
+        }
+
+        private static Object draft(Object builder) throws ReflectiveOperationException {
+            Method copyOnWrite = builder.getClass().getDeclaredMethod("t");
+            copyOnWrite.setAccessible(true);
+            copyOnWrite.invoke(builder);
+            return builder.getClass().getField("b").get(builder);
+        }
+
+        private static Object build(Object builder) throws ReflectiveOperationException {
+            return builder.getClass().getMethod("o").invoke(builder);
+        }
+
+        private Method callbackMethod(String name) throws NoSuchMethodException {
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getName().equals(name)) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+            throw new NoSuchMethodException(name);
+        }
+
+        private void emit(String name, Class<?>[] parameters, Object... args) {
+            try {
+                Method method = type.getDeclaredMethod(name, parameters);
+                method.setAccessible(true);
+                method.invoke(callback, args);
+            } catch (ReflectiveOperationException error) {
+                Log.e("PixelBoardNemotron", "Rambler callback failed: " + name, error);
+            }
+        }
     }
 
     @Override
@@ -186,16 +333,10 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 new Thread(() -> record(output), "PixelBoard dictation").start();
             }
             case RESULT -> {
-                String text = message.getData().getString("text", "");
-                InputConnection target = connection;
+                String transcript = message.getData().getString("text", "");
+                if (transcript.trim().isEmpty()) callbacks.error("NO_SPEECH_DETECTED");
+                else callbacks.result(transcript);
                 finish(true);
-                if (!text.isEmpty() && ime.getCurrentInputConnection() == target) {
-                    target.finishComposingText();
-                    if (needsLeadingSpace(target, text, ime.getCurrentInputEditorInfo())) {
-                        text = " " + text;
-                    }
-                    target.commitText(text, 1);
-                }
             }
             case ERROR -> onError(message.arg1);
             default -> { return false; }
@@ -203,25 +344,17 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         return true;
     }
 
-    private static boolean needsLeadingSpace(InputConnection target, String text, EditorInfo editor) {
-        if (editor == null || !Character.isLetterOrDigit(text.charAt(0))) return false;
-        int variation = editor.inputType & InputType.TYPE_MASK_VARIATION;
-        if (variation == InputType.TYPE_TEXT_VARIATION_URI
-                || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) return false;
-        CharSequence selected = target.getSelectedText(0);
-        if (selected != null && selected.length() > 0) return false;
-        CharSequence before = target.getTextBeforeCursor(1, 0);
-        if (before == null || before.length() == 0) return false;
-        char previous = before.charAt(0);
-        return Character.isLetterOrDigit(previous) || ".,;:!?".indexOf(previous) >= 0;
-    }
-
     @SuppressLint("MissingPermission")
     private void record(ParcelFileDescriptor pipe) {
         AudioRecord recorder = null;
         var stream = new ParcelFileDescriptor.AutoCloseOutputStream(pipe);
         try {
+            if (replay != null) {
+                main.post(this::startListening);
+                stream.write(replay);
+                main.post(this::stop);
+                return;
+            }
             int channels = AudioFormat.CHANNEL_IN_MONO;
             int format = AudioFormat.ENCODING_PCM_16BIT;
             int minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, channels, format);
@@ -236,9 +369,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             if (!stopping && recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 throw new IOException("Microphone did not start");
             }
-            main.post(() -> {
-                if (active == this && !stopping) show("Nemotron escuchando. Toca el micrófono para terminar.");
-            });
+            main.post(this::startListening);
             short[] samples = new short[1600];
             ByteBuffer pcm = ByteBuffer.allocate(samples.length * 2).order(ByteOrder.LITTLE_ENDIAN);
             long deadline = SystemClock.elapsedRealtime() + MAX_CAPTURE_MS;
@@ -247,6 +378,14 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 if (count < 0) throw new IOException("Microphone read failed");
                 pcm.asShortBuffer().put(samples, 0, count);
                 stream.write(pcm.array(), 0, count * 2);
+                int peak = 0;
+                for (int index = 0; index < count; index++) {
+                    peak = Math.max(peak, Math.abs((int) samples[index]));
+                }
+                int level = Math.min(100, peak * 100 / 8192);
+                main.post(() -> {
+                    if (active == this && !stopping) callbacks.level(level);
+                });
             }
             if (cancelled) pipe.closeWithError("Dictation cancelled");
             else main.post(this::stop);
@@ -267,30 +406,35 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
     }
 
+    private void startListening() {
+        if (active != this || stopping) return;
+        callbacks.emit("g");
+        callbacks.emit("a");
+        callbacks.emit("d");
+    }
+
     private void stop() {
         if (active != this || stopping) return;
         stopping = true;
-        show("Transcribiendo con Nemotron…");
+        callbacks.emit("h");
     }
 
     private void onError(int error) {
         if (retained == this) unbind();
         if (active != this) return;
-        finish(error == SpeechRecognizer.ERROR_NO_MATCH);
-        show(switch (error) {
-            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "Revisa el modelo Nemotron en los ajustes de PixelBoard.";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permite el micrófono para dictar.";
-            case SpeechRecognizer.ERROR_NO_MATCH -> "Nemotron no detectó voz.";
-            default -> "No se pudo completar el dictado con Nemotron.";
+        callbacks.error(switch (error) {
+            case SpeechRecognizer.ERROR_NO_MATCH -> "NO_SPEECH_DETECTED";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
+                    SpeechRecognizer.ERROR_AUDIO -> "AUDIO";
+            default -> "OTHER";
         });
+        finish(error == SpeechRecognizer.ERROR_NO_MATCH);
     }
 
     private void finish(boolean keepWarm) {
         active = null;
-        connection = null;
         cancelled = true;
         stopping = true;
-        if (status != null) status.cancel();
         if (keepWarm && bound) {
             retained = this;
             main.postDelayed(releaseBinding, KEEP_WARM_MS);
@@ -320,9 +464,25 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
     }
 
-    private void show(String message) {
-        if (status != null) status.cancel();
-        status = Toast.makeText(ime, message, Toast.LENGTH_SHORT);
-        status.show();
+    public static void tintRamblerWave(View view, Object drawable) {
+        if (drawable == null) return;
+        try {
+            var field = drawable.getClass().getDeclaredField("l");
+            field.setAccessible(true);
+            Paint paint = (Paint) field.get(drawable);
+            GboardNemotronDictationRuntime session = active;
+            if (session == null) {
+                if (paint.getColorFilter() == waveFilter && waveFilter != null) paint.setColorFilter(null);
+                return;
+            }
+            int color = GboardAdvancedVoiceSettings.waveColor(view.getContext()).argb;
+            if (waveFilter == null || waveFilterColor != color) {
+                waveFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+                waveFilterColor = color;
+            }
+            if (paint.getColorFilter() != waveFilter) paint.setColorFilter(waveFilter);
+        } catch (ReflectiveOperationException error) {
+            Log.e("PixelBoardNemotron", "Rambler waveform tint failed", error);
+        }
     }
 }

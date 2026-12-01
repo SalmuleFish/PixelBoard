@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import java.util.Map;
 
+import com.akshaykadam.pixelboard.extension.R;
 import com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettings;
 
 public final class GboardAdvancedVoiceSettings {
@@ -12,10 +13,28 @@ public final class GboardAdvancedVoiceSettings {
             "pref_advanced_voice_typing_enabled";
     public static final String PREF_KEY_BACKEND =
             "pref_advanced_voice_backend";
+    private static final String PREF_KEY_PREFER_NEMOTRON = "pref_prefer_nemotron_online";
+    private static final String PREF_KEY_WAVE_COLOR = "pref_nemotron_wave_color";
     public static final String BACKEND_ADVANCED = "advanced";
     public static final String BACKEND_RAMBLER = "rambler";
     public static final boolean DEFAULT_ENABLED = true;
     public static final String DEFAULT_BACKEND = BACKEND_ADVANCED;
+
+    enum WaveColor {
+        PURPLE(R.string.gboard_patches_nemotron_wave_purple, 0xff8e9bff),
+        BLUE(R.string.gboard_patches_nemotron_wave_blue, 0xff77c5ff),
+        MINT(R.string.gboard_patches_nemotron_wave_mint, 0xff70d8ad),
+        PINK(R.string.gboard_patches_nemotron_wave_pink, 0xffe99fd4),
+        CORAL(R.string.gboard_patches_nemotron_wave_coral, 0xffff9f87);
+
+        final int label;
+        final int argb;
+
+        WaveColor(int label, int argb) {
+            this.label = label;
+            this.argb = argb;
+        }
+    }
 
     private GboardAdvancedVoiceSettings() {
     }
@@ -45,6 +64,26 @@ public final class GboardAdvancedVoiceSettings {
                 GboardAdvancedVoice1803RuntimeSettings.invalidateCachedSnapshot();
             }
         }
+    }
+
+    static boolean prefersNemotron(Context context) {
+        return readBooleanStrict(preferences(context), PREF_KEY_PREFER_NEMOTRON, true);
+    }
+
+    static void setPrefersNemotron(Context context, boolean preferred) {
+        preferences(context).edit().putBoolean(PREF_KEY_PREFER_NEMOTRON, preferred).apply();
+    }
+
+    static WaveColor waveColor(Context context) {
+        Object stored = preferences(context).getAll().get(PREF_KEY_WAVE_COLOR);
+        for (WaveColor color : WaveColor.values()) {
+            if (color.name().equals(stored)) return color;
+        }
+        return WaveColor.PURPLE;
+    }
+
+    static void setWaveColor(Context context, WaveColor color) {
+        preferences(context).edit().putString(PREF_KEY_WAVE_COLOR, color.name()).apply();
     }
 
     public static boolean readEnabled(SharedPreferences preferences) {

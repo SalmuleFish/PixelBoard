@@ -26,8 +26,9 @@ public final class GboardAdvancedVoiceSettingsSourceTest {
 
         Assert.assertTrue(keyboardGroup.contains(
                 "new GboardAdvancedVoiceSettingsFeature(context)"));
-        Assert.assertEquals(1, count(feature,
+        Assert.assertEquals(2, count(feature,
                 "new GboardPatchesSettingsContract.ToggleRow("));
+        Assert.assertTrue(feature.contains("gboard_patches_nemotron_online_preference"));
         Assert.assertEquals(0, count(feature,
                 "new GboardPatchesSettingsContract.SelectorRow("));
         Assert.assertFalse(feature.contains("GboardAdvancedVoiceSettings.readBackend("));

@@ -677,9 +677,33 @@
         <translation locale="en">Nemotron 0.6B</translation>
         <translation locale="es">Nemotron 0.6B</translation>
     </string>
+    <string name="gboard_patches_nemotron_wave_color">
+        <translation locale="en">Dictation wave color</translation>
+        <translation locale="es">Color de la onda de dictado</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_purple">
+        <translation locale="en">Soft purple</translation>
+        <translation locale="es">Morado suave</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_blue">
+        <translation locale="en">Blue</translation>
+        <translation locale="es">Azul</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_mint">
+        <translation locale="en">Mint</translation>
+        <translation locale="es">Verde menta</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_pink">
+        <translation locale="en">Pink</translation>
+        <translation locale="es">Rosa</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_coral">
+        <translation locale="en">Coral</translation>
+        <translation locale="es">Coral</translation>
+    </string>
     <string name="gboard_patches_nemotron_provider">
-        <translation locale="en">Dictation provider</translation>
-        <translation locale="es">Proveedor de dictado</translation>
+        <translation locale="en">Local model</translation>
+        <translation locale="es">Modelo local</translation>
     </string>
     <string name="gboard_patches_nemotron_local">
         <translation locale="en">PixelBoard · Offline dictation in Spanish</translation>
@@ -690,8 +714,28 @@
         <translation locale="es">TransCrypting · Usa su modelo descargado en español</translation>
     </string>
     <string name="gboard_patches_nemotron_google">
-        <translation locale="en">Google · Nemotron is unavailable</translation>
-        <translation locale="es">Google · Nemotron aún no está disponible</translation>
+        <translation locale="en">Nemotron is unavailable. Dictation uses Google.</translation>
+        <translation locale="es">Nemotron no está disponible. El dictado usa Google.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_summary">
+        <translation locale="en">Offline dictation uses Nemotron when the model is available.</translation>
+        <translation locale="es">El dictado sin conexión usa Nemotron cuando el modelo está disponible.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_preference">
+        <translation locale="en">Prefer Nemotron when online</translation>
+        <translation locale="es">Preferir Nemotron con conexión</translation>
+    </string>
+    <string name="gboard_patches_nemotron_online_choice">
+        <translation locale="en">Turn off to use Google when online.</translation>
+        <translation locale="es">Desactívalo para usar Google cuando tengas internet.</translation>
+    </string>
+    <string name="gboard_patches_nemotron_mic_permission">
+        <translation locale="en">Allow microphone access</translation>
+        <translation locale="es">Permitir acceso al micrófono</translation>
+    </string>
+    <string name="gboard_patches_nemotron_mic_required">
+        <translation locale="en">PixelBoard needs microphone access to dictate with Nemotron.</translation>
+        <translation locale="es">PixelBoard necesita acceso al micrófono para dictar con Nemotron.</translation>
     </string>
     <string name="gboard_patches_nemotron_download">
         <translation locale="en">Download Nemotron</translation>
