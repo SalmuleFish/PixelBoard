@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
@@ -96,6 +97,46 @@ val compiledPatchClasses = layout.buildDirectory.dir("classes/kotlin/main")
 val sherpaOnnxAar = configurations.create("sherpaOnnxAar") {
     isCanBeConsumed = false
     isTransitive = false
+}
+
+val nativeSourceDir = layout.projectDirectory.dir("src/main/native/dictation")
+val nativeBuildDir = layout.buildDirectory.dir("local-dictation-native")
+val nativeLibrary = nativeBuildDir.map { it.file("libpixelboard_dictation_text.so") }
+val nativeLicense = nativeBuildDir.map { it.file("llama.cpp.LICENSE") }
+val androidSdk = providers.environmentVariable("ANDROID_HOME")
+    .orElse(providers.environmentVariable("ANDROID_SDK_ROOT"))
+    .orElse(providers.provider {
+        val properties = Properties()
+        val localProperties = rootProject.file("local.properties")
+        if (localProperties.isFile) localProperties.inputStream().use { properties.load(it) }
+        properties.getProperty("sdk.dir") ?: File(System.getProperty("user.home"),
+            "Library/Android/sdk").absolutePath
+    })
+val buildDictationNative = tasks.register("buildDictationNative") {
+    inputs.dir(nativeSourceDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.files(nativeLibrary, nativeLicense)
+
+    doLast {
+        val sdk = File(androidSdk.get())
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val suffix = if (windows) ".exe" else ""
+        val cmake = sdk.resolve("cmake/3.22.1/bin/cmake$suffix")
+        val ninja = sdk.resolve("cmake/3.22.1/bin/ninja$suffix")
+        val toolchain = sdk.resolve("ndk/28.2.13676358/build/cmake/android.toolchain.cmake")
+        check(cmake.isFile && ninja.isFile && toolchain.isFile) {
+            "Install Android SDK packages cmake;3.22.1 and ndk;28.2.13676358"
+        }
+        val build = nativeBuildDir.get().asFile
+        providers.exec {
+            commandLine(cmake, "-S", nativeSourceDir.asFile, "-B", build, "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=$ninja", "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
+                "-DCMAKE_BUILD_TYPE=Release", "-DANDROID_ABI=arm64-v8a",
+                "-DANDROID_PLATFORM=android-26", "-DANDROID_STL=c++_static")
+        }.result.get().assertNormalExitValue()
+        providers.exec {
+            commandLine(cmake, "--build", build, "--parallel", "4")
+        }.result.get().assertNormalExitValue()
+    }
 }
 
 configurations.named(patchMetadataSourceSet.implementationConfigurationName) {
@@ -203,6 +244,9 @@ tasks {
 
     val mppJar = named<Jar>("jar") {
         dependsOn(verifyGboardCapabilityWiring)
+        dependsOn(buildDictationNative)
+        from(nativeLibrary) { into("nemotron/jni/arm64-v8a") }
+        from(nativeLicense) { into("nemotron") }
         from({ zipTree(sherpaOnnxAar.singleFile) }) {
             include("jni/arm64-v8a/libonnxruntime.so", "jni/arm64-v8a/libsherpa-onnx-jni.so")
             into("nemotron")

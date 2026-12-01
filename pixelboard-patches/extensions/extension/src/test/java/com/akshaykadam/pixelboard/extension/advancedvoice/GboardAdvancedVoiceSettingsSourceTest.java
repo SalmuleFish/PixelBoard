@@ -26,9 +26,10 @@ public final class GboardAdvancedVoiceSettingsSourceTest {
 
         Assert.assertTrue(keyboardGroup.contains(
                 "new GboardAdvancedVoiceSettingsFeature(context)"));
-        Assert.assertEquals(2, count(feature,
+        Assert.assertEquals(3, count(feature,
                 "new GboardPatchesSettingsContract.ToggleRow("));
         Assert.assertTrue(feature.contains("gboard_patches_nemotron_online_preference"));
+        Assert.assertTrue(feature.contains("gboard_patches_local_formatter_toggle"));
         Assert.assertEquals(1, count(feature,
                 "new GboardPatchesSettingsContract.SelectorRow("));
         Assert.assertTrue(feature.contains("waveColorLabel(context, color), null, true, color == waveColor"));

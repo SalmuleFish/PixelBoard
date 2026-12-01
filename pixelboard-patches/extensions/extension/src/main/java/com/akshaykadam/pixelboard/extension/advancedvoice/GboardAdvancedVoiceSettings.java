@@ -14,6 +14,8 @@ public final class GboardAdvancedVoiceSettings {
     public static final String PREF_KEY_BACKEND =
             "pref_advanced_voice_backend";
     private static final String PREF_KEY_PREFER_NEMOTRON = "pref_prefer_nemotron_online";
+    private static final String PREF_KEY_FORMAT_DICTATION = "pref_format_local_dictation";
+    private static final String PREF_KEY_LAST_DICTATION_SOURCE = "pref_last_local_dictation_source";
     private static final String PREF_KEY_WAVE_COLOR = "pref_nemotron_wave_color";
     public static final String BACKEND_ADVANCED = "advanced";
     public static final String BACKEND_RAMBLER = "rambler";
@@ -72,6 +74,26 @@ public final class GboardAdvancedVoiceSettings {
 
     static void setPrefersNemotron(Context context, boolean preferred) {
         preferences(context).edit().putBoolean(PREF_KEY_PREFER_NEMOTRON, preferred).apply();
+    }
+
+    static boolean formatsLocalDictation(Context context) {
+        return readBooleanStrict(preferences(context), PREF_KEY_FORMAT_DICTATION, true);
+    }
+
+    static void setFormatsLocalDictation(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean(PREF_KEY_FORMAT_DICTATION, enabled).apply();
+    }
+
+    static LocalDictationFormatter.Source lastDictationSource(Context context) {
+        String stored = preferences(context).getString(PREF_KEY_LAST_DICTATION_SOURCE, "");
+        for (LocalDictationFormatter.Source source : LocalDictationFormatter.Source.values()) {
+            if (source.name().equals(stored)) return source;
+        }
+        return null;
+    }
+
+    static void setLastDictationSource(Context context, LocalDictationFormatter.Source source) {
+        preferences(context).edit().putString(PREF_KEY_LAST_DICTATION_SOURCE, source.name()).apply();
     }
 
     static WaveColor waveColor(Context context) {

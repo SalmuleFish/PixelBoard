@@ -103,10 +103,16 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             val manifest = document.documentElement
             ensureManifestUsesPermission(document, manifest, "android.permission.INTERNET")
             ensureManifestUsesPermission(document, manifest, "android.permission.ACCESS_NETWORK_STATE")
+            ensureManifestUsesPermission(document, manifest, "com.google.android.apps.aicore.service.BIND_SERVICE")
             val application = manifest.childElements("application").first()
             ensureManifestComponent(document, application, "service", serviceName).apply {
                 setManifestAndroidAttribute("exported", "true")
                 setManifestAndroidAttribute("process", ":nemotron")
+            }
+            ensureManifestComponent(document, application, "service",
+                "com.akshaykadam.pixelboard.extension.advancedvoice.LocalTextService").apply {
+                setManifestAndroidAttribute("exported", "true")
+                setManifestAndroidAttribute("process", ":local_text")
             }
             ensureManifestComponent(document, application, "provider", "$serviceName\$Status").apply {
                 setManifestAndroidAttribute("authorities", "com.akshaykadam.pixelboard.nemotron")
@@ -116,6 +122,7 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             val queries = manifest.childElements("queries").firstOrNull()
                 ?: document.createElement("queries").also(manifest::appendChild)
             ensureNamedManifestChild(document, queries, "package", "app.transcrypting.mobile")
+            ensureNamedManifestChild(document, queries, "package", "com.google.android.aicore")
             val peerAuthority = "app.transcrypting.mobile.nemotron"
             val peerProvider = queries.childElements("provider").firstOrNull {
                 it.manifestAndroidAttribute("authorities") == peerAuthority
@@ -150,10 +157,10 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             JsonObject()
         }
         val paths = compression.getAsJsonArray("paths") ?: JsonArray().also { compression.add("paths", it) }
-        for (library in listOf("libonnxruntime.so", "libsherpa-onnx-jni.so")) {
+        for (library in listOf("libonnxruntime.so", "libsherpa-onnx-jni.so", "libpixelboard_dictation_text.so")) {
             val path = "lib/arm64-v8a/$library"
             val source = checkNotNull(resources.getResourceAsStream("nemotron/jni/${path.removePrefix("lib/")}")) {
-                "Missing Nemotron native library: $path"
+                "Missing local dictation library: $path"
             }
             source.use { input ->
                 val target = get(path, false)
@@ -163,5 +170,10 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             if (paths.none { it.asString == path }) paths.add(path)
         }
         compressionFile.writeText(compression.toString())
+        checkNotNull(resources.getResourceAsStream("nemotron/llama.cpp.LICENSE")).use { input ->
+            val license = get("assets/pixelboard/llama.cpp.LICENSE", false)
+            license.parentFile.mkdirs()
+            license.outputStream().use { input.copyTo(it) }
+        }
     }
 }

@@ -143,16 +143,22 @@ final class Nemotron {
             progress.update((int) ((complete + asset.bytes) * 100 / total));
             return;
         }
+        download(destination, MODEL_URL + asset.name, asset.bytes, asset.sha256,
+                complete, total, progress);
+    }
+
+    static void download(File destination, String url, long bytes, String sha256,
+            long complete, long total, Progress progress) throws IOException {
         Files.deleteIfExists(destination.toPath());
 
-        File partial = new File(directory, asset.name + ".part");
-        if (partial.length() > asset.bytes) Files.delete(partial.toPath());
+        File partial = new File(destination.getPath() + ".part");
+        if (partial.length() > bytes) Files.delete(partial.toPath());
         long offset = partial.length();
-        if (directory.getUsableSpace() < total - complete - offset) {
+        if (destination.getParentFile().getUsableSpace() < total - complete - offset) {
             throw new IOException("Libera espacio para descargar el modelo.");
         }
-        if (offset < asset.bytes) {
-            HttpURLConnection connection = (HttpURLConnection) new URL(MODEL_URL + asset.name).openConnection();
+        if (offset < bytes) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(15_000);
             connection.setReadTimeout(20_000);
             connection.setRequestProperty("Accept-Encoding", "identity");
@@ -176,7 +182,7 @@ final class Nemotron {
                     int count;
                     while ((count = input.read(buffer)) != -1) {
                         checkInterrupted();
-                        if (offset + count > asset.bytes) {
+                        if (offset + count > bytes) {
                             throw new IOException("Tamaño inesperado durante la descarga.");
                         }
                         output.write(buffer, 0, count);
@@ -192,8 +198,8 @@ final class Nemotron {
                 connection.disconnect();
             }
         }
-        if (partial.length() != asset.bytes) throw new IOException("Descarga incompleta.");
-        if (!matchesHash(partial, asset.sha256)) {
+        if (partial.length() != bytes) throw new IOException("Descarga incompleta.");
+        if (!matchesHash(partial, sha256)) {
             Files.delete(partial.toPath());
             throw new IOException("La descarga no coincide con el modelo esperado.");
         }

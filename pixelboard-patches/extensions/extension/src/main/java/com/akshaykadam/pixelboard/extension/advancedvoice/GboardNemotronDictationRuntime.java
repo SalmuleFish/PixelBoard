@@ -36,6 +36,7 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.concurrent.Future;
 
 public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final ComponentName TRANSCRYPTING_SERVICE = new ComponentName(
@@ -46,7 +47,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final int RESULT = 2;
     private static final int ERROR = 3;
     private static final int SAMPLE_RATE = 16_000;
-    private static final long MAX_CAPTURE_MS = 60_000;
+    static final int MAX_CAPTURE_SECONDS = 5 * 60;
+    private static final long MAX_CAPTURE_MS = MAX_CAPTURE_SECONDS * 1000L;
     private static final long KEEP_WARM_MS = 60_000;
     private static volatile GboardNemotronDictationRuntime active;
     private static GboardNemotronDictationRuntime retained;
@@ -59,6 +61,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private final Handler main = new Handler(Looper.getMainLooper(), this::handleReply);
     private final Messenger client = new Messenger(main);
     private final Runnable releaseBinding = this::unbind;
+    private Future<?> formatting;
+    private Runnable formatFallback;
     private ParcelFileDescriptor input;
     private ParcelFileDescriptor output;
     private boolean bound;
@@ -331,12 +335,26 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             case READY -> {
                 recording = true;
                 new Thread(() -> record(output), "PixelBoard dictation").start();
+                LocalDictationFormatter.warmUp(context);
             }
             case RESULT -> {
                 String transcript = message.getData().getString("text", "");
-                if (transcript.trim().isEmpty()) callbacks.error("NO_SPEECH_DETECTED");
-                else callbacks.result(transcript);
-                finish(true);
+                if (formatting != null) return true;
+                if (transcript.trim().isEmpty()) {
+                    callbacks.error("NO_SPEECH_DETECTED");
+                    finish(true);
+                } else {
+                    String prepared = LocalDictationFormatter.prepare(context, transcript);
+                    if (prepared == null) {
+                        deliverResult(new LocalDictationFormatter.Result(
+                                transcript, LocalDictationFormatter.Source.RAW));
+                    } else {
+                        formatting = LocalDictationFormatter.format(context, prepared,
+                                result -> main.post(() -> deliverResult(result)));
+                        formatFallback = () -> deliverResult(LocalDictationFormatter.basicFormat(prepared));
+                        main.postDelayed(formatFallback, LocalDictationFormatter.TIMEOUT_MS);
+                    }
+                }
             }
             case ERROR -> onError(message.arg1);
             default -> { return false; }
@@ -373,11 +391,14 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             short[] samples = new short[1600];
             ByteBuffer pcm = ByteBuffer.allocate(samples.length * 2).order(ByteOrder.LITTLE_ENDIAN);
             long deadline = SystemClock.elapsedRealtime() + MAX_CAPTURE_MS;
-            while (!stopping && SystemClock.elapsedRealtime() < deadline) {
-                int count = recorder.read(samples, 0, samples.length, AudioRecord.READ_BLOCKING);
+            int remaining = SAMPLE_RATE * MAX_CAPTURE_SECONDS;
+            while (!stopping && remaining > 0 && SystemClock.elapsedRealtime() < deadline) {
+                int count = recorder.read(samples, 0, Math.min(samples.length, remaining),
+                        AudioRecord.READ_BLOCKING);
                 if (count < 0) throw new IOException("Microphone read failed");
                 pcm.asShortBuffer().put(samples, 0, count);
                 stream.write(pcm.array(), 0, count * 2);
+                remaining -= count;
                 int peak = 0;
                 for (int index = 0; index < count; index++) {
                     peak = Math.max(peak, Math.abs((int) samples[index]));
@@ -419,7 +440,15 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         callbacks.emit("h");
     }
 
+    private void deliverResult(LocalDictationFormatter.Result result) {
+        if (active != this) return;
+        GboardAdvancedVoiceSettings.setLastDictationSource(context, result.source);
+        callbacks.result(result.text);
+        finish(true);
+    }
+
     private void onError(int error) {
+        if (formatting != null) return;
         if (retained == this) unbind();
         if (active != this) return;
         callbacks.error(switch (error) {
@@ -433,6 +462,10 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
 
     private void finish(boolean keepWarm) {
         active = null;
+        if (formatFallback != null) main.removeCallbacks(formatFallback);
+        if (formatting != null) formatting.cancel(false);
+        formatting = null;
+        formatFallback = null;
         cancelled = true;
         stopping = true;
         if (keepWarm && bound) {

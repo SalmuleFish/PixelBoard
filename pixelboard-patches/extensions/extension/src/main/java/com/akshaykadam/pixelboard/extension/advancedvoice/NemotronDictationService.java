@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
 public final class NemotronDictationService extends Service {
     private static final String TAG = "NemotronDictation";
     static final String MODEL_AUTHORITY = "com.akshaykadam.pixelboard.nemotron";
-    private static final String PEER_PACKAGE = "app.transcrypting.mobile";
+    static final String PEER_PACKAGE = "app.transcrypting.mobile";
     private static final String MODEL_TYPE = "application/vnd.nemotron.es-7691099";
     private static final int START = 1;
     private static final int TRANSCRIBE_WAV = 4;
@@ -41,8 +41,9 @@ public final class NemotronDictationService extends Service {
     private static final int ERROR = 3;
     private static final int PROGRESS = 4;
     private static final int TEXT = 5;
-    private static final int MAX_PCM_BYTES = Nemotron.SAMPLE_RATE * 2 * 60;
-    private static final long CAPTURE_TIMEOUT_MS = 65_000;
+    private static final int MAX_PCM_BYTES = Nemotron.SAMPLE_RATE * 2
+            * GboardNemotronDictationRuntime.MAX_CAPTURE_SECONDS;
+    private static final long CAPTURE_TIMEOUT_MS = (GboardNemotronDictationRuntime.MAX_CAPTURE_SECONDS + 5) * 1000L;
 
     private final ExecutorService captureWorker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper(), this::handleRequest);
@@ -247,6 +248,9 @@ public final class NemotronDictationService extends Service {
 
         @Override public String getType(Uri uri) {
             Context context = getContext();
+            if ("/text".equals(uri.getPath()) && context != null && LocalDictationFormatter.installed(context)) {
+                return LocalTextService.MODEL_TYPE;
+            }
             return "/model".equals(uri.getPath()) && context != null
                     && Nemotron.getInstance(context.getFilesDir()).installed() ? MODEL_TYPE : null;
         }
