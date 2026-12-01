@@ -681,6 +681,14 @@
         <translation locale="en">Dictation wave color</translation>
         <translation locale="es">Color de la onda de dictado</translation>
     </string>
+    <string name="gboard_patches_nemotron_wave_theme">
+        <translation locale="en">Keyboard theme (original)</translation>
+        <translation locale="es">Tema del teclado (original)</translation>
+    </string>
+    <string name="gboard_patches_nemotron_wave_theme_summary">
+        <translation locale="en">Uses Gboard\'s multicolor animation and Material You theme</translation>
+        <translation locale="es">Usa la animación multicolor y el tema Material You del teclado</translation>
+    </string>
     <string name="gboard_patches_nemotron_wave_purple">
         <translation locale="en">Soft purple</translation>
         <translation locale="es">Morado suave</translation>
@@ -708,10 +716,6 @@
     <string name="gboard_patches_nemotron_local">
         <translation locale="en">PixelBoard · Offline dictation in Spanish</translation>
         <translation locale="es">PixelBoard · Dictado en español sin conexión</translation>
-    </string>
-    <string name="gboard_patches_nemotron_peer">
-        <translation locale="en">TransCrypting · Using its downloaded Spanish model</translation>
-        <translation locale="es">TransCrypting · Usa su modelo descargado en español</translation>
     </string>
     <string name="gboard_patches_nemotron_google">
         <translation locale="en">Nemotron is unavailable. Dictation uses Google.</translation>
@@ -757,33 +761,17 @@
         <translation locale="en">Download failed. Tap to try again.</translation>
         <translation locale="es">No se pudo descargar el modelo. Toca para volver a intentar.</translation>
     </string>
-    <string name="gboard_patches_local_formatter_download">
-        <translation locale="en">Download LFM2.5-350M</translation>
-        <translation locale="es">Descargar LFM2.5-350M</translation>
-    </string>
-    <string name="gboard_patches_local_formatter_download_summary">
-        <translation locale="en">219 MB for punctuation, lists and short definitions after Nemotron, offline.</translation>
-        <translation locale="es">219 MB para agregar puntuación, listas y definiciones breves después de Nemotron, sin conexión.</translation>
-    </string>
-    <string name="gboard_patches_local_formatter_downloading">
-        <translation locale="en">Downloading LFM2.5-350M…</translation>
-        <translation locale="es">Descargando LFM2.5-350M…</translation>
-    </string>
     <string name="gboard_patches_local_formatter_toggle">
         <translation locale="en">Polish and format dictation</translation>
         <translation locale="es">Corregir y dar formato al dictado</translation>
     </string>
     <string name="gboard_patches_local_formatter_enabled_summary">
-        <translation locale="en">Uses Gemini Nano Fast when AICore allows it. Falls back to LFM2.5-350M if installed.</translation>
-        <translation locale="es">Usa Gemini Nano Fast cuando AICore lo permite. Si tienes LFM2.5-350M, lo usa como alternativa.</translation>
+        <translation locale="en">Uses your selected local model to polish punctuation, fillers and lists after Nemotron, offline.</translation>
+        <translation locale="es">Usa el modelo local elegido para pulir puntuación, muletillas y listas después de Nemotron, sin conexión.</translation>
     </string>
     <string name="gboard_patches_local_formatter_last_result">
         <translation locale="en">Last local dictation</translation>
         <translation locale="es">Último dictado local</translation>
-    </string>
-    <string name="gboard_patches_local_formatter_source_gemini">
-        <translation locale="en">Gemini Nano Fast</translation>
-        <translation locale="es">Gemini Nano Fast</translation>
     </string>
     <string name="gboard_patches_local_formatter_source_lfm">
         <translation locale="en">LFM2.5-350M</translation>
@@ -796,6 +784,198 @@
     <string name="gboard_patches_local_formatter_source_raw">
         <translation locale="en">Transcription only</translation>
         <translation locale="es">Solo transcripción</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_title">
+        <translation locale="en">Local formatting model</translation>
+        <translation locale="es">Modelo de formato local</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_lfm_350m">
+        <translation locale="en">LFM2.5-350M</translation>
+        <translation locale="es">LFM2.5-350M</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_lfm_350m_summary">
+        <translation locale="en">219 MB · Fast and lightweight</translation>
+        <translation locale="es">219 MB · Rápido y ligero</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_lfm_1_2b">
+        <translation locale="en">LFM2.5-1.2B</translation>
+        <translation locale="es">LFM2.5-1.2B</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_lfm_1_2b_summary">
+        <translation locale="en">731 MB · Better Spanish, agile on mobile</translation>
+        <translation locale="es">731 MB · Mejor español y ágil en móvil</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_qwen_1_5b">
+        <translation locale="en">Qwen2.5-1.5B</translation>
+        <translation locale="es">Qwen2.5-1.5B</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_model_qwen_1_5b_summary">
+        <translation locale="en">1.1 GB · Highest accuracy for flagship phones</translation>
+        <translation locale="es">1.1 GB · Máxima precisión para gama alta</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_lfm_1_2b">
+        <translation locale="en">LFM2.5-1.2B</translation>
+        <translation locale="es">LFM2.5-1.2B</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_source_qwen_1_5b">
+        <translation locale="en">Qwen2.5-1.5B</translation>
+        <translation locale="es">Qwen2.5-1.5B</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_status_installed">
+        <translation locale="en">Installed</translation>
+        <translation locale="es">Instalado</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_status_not_installed">
+        <translation locale="en">Not downloaded</translation>
+        <translation locale="es">No descargado</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_download_model">
+        <translation locale="en">Download %1$s</translation>
+        <translation locale="es">Descargar %1$s</translation>
+    </string>
+    <string name="gboard_patches_local_formatter_downloading_model">
+        <translation locale="en">Downloading %1$s…</translation>
+        <translation locale="es">Descargando %1$s…</translation>
+    </string>
+    <string name="gboard_patches_local_models_manage_title">
+        <translation locale="en">Manage downloaded models</translation>
+        <translation locale="es">Administrar modelos descargados</translation>
+    </string>
+    <string name="gboard_patches_local_models_manage_empty">
+        <translation locale="en">No local models downloaded</translation>
+        <translation locale="es">No hay modelos locales descargados</translation>
+    </string>
+    <string name="gboard_patches_local_models_manage_empty_value">
+        <translation locale="en">0 MB</translation>
+        <translation locale="es">0 MB</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_title">
+        <translation locale="en">Delete %1$s</translation>
+        <translation locale="es">Eliminar %1$s</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_summary">
+        <translation locale="en">%1$s · Tap to remove from device</translation>
+        <translation locale="es">%1$s · Toca para borrar del dispositivo</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_active_summary">
+        <translation locale="en">%1$s · Active · Tap to remove</translation>
+        <translation locale="es">%1$s · Activo · Toca para borrar</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_confirm_title">
+        <translation locale="en">Delete %1$s?</translation>
+        <translation locale="es">¿Eliminar %1$s?</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_confirm_message">
+        <translation locale="en">This will free %1$s of storage. You can download it again anytime.</translation>
+        <translation locale="es">Se liberarán %1$s de espacio. Podrás volver a descargarlo cuando quieras.</translation>
+    </string>
+    <string name="gboard_patches_local_models_deleted_toast">
+        <translation locale="en">Deleted %1$s</translation>
+        <translation locale="es">Se eliminó %1$s</translation>
+    </string>
+    <string name="gboard_patches_local_models_delete_failed_toast">
+        <translation locale="en">Could not delete %1$s</translation>
+        <translation locale="es">No se pudo eliminar %1$s</translation>
+    </string>
+    <string name="gboard_patches_local_dict_title">
+        <translation locale="en">Local dictation dictionary</translation>
+        <translation locale="es">Diccionario de dictado local</translation>
+    </string>
+    <string name="gboard_patches_local_dict_count_value">
+        <translation locale="en">%1$d entries</translation>
+        <translation locale="es">%1$d entradas</translation>
+    </string>
+    <string name="gboard_patches_local_dict_empty_value">
+        <translation locale="en">Empty</translation>
+        <translation locale="es">Vacío</translation>
+    </string>
+    <string name="gboard_patches_local_dict_system_toggle">
+        <translation locale="en">Use device personal dictionary</translation>
+        <translation locale="es">Usar diccionario personal del dispositivo</translation>
+    </string>
+    <string name="gboard_patches_local_dict_system_summary">
+        <translation locale="en">Read words and shortcuts from Android / Gboard personal dictionary</translation>
+        <translation locale="es">Leer palabras y atajos del diccionario personal de Android / Gboard</translation>
+    </string>
+    <string name="gboard_patches_local_dict_add_title">
+        <translation locale="en">Add word or replacement</translation>
+        <translation locale="es">Agregar palabra o reemplazo</translation>
+    </string>
+    <string name="gboard_patches_local_dict_add_summary">
+        <translation locale="en">Example: Gemini, Qwen, or yemma = Gemini</translation>
+        <translation locale="es">Ejemplo: Gemini, Qwen o yemma = Gemini</translation>
+    </string>
+    <string name="gboard_patches_local_dict_input_hint">
+        <translation locale="en">Word or wrong = right (e.g. yemma = Gemini)</translation>
+        <translation locale="es">Palabra o error = corrección (ej. yemma = Gemini)</translation>
+    </string>
+    <string name="gboard_patches_local_dict_empty_note">
+        <translation locale="en">No custom entries yet</translation>
+        <translation locale="es">Sin entradas personalizadas</translation>
+    </string>
+    <string name="gboard_patches_local_dict_entry_summary">
+        <translation locale="en">Tap to remove</translation>
+        <translation locale="es">Toca para eliminar</translation>
+    </string>
+    <string name="gboard_patches_local_dict_remove_confirm_title">
+        <translation locale="en">Remove \"%1$s\"?</translation>
+        <translation locale="es">¿Eliminar «%1$s»?</translation>
+    </string>
+    <string name="gboard_patches_local_dict_remove_confirm_message">
+        <translation locale="en">This word or replacement will no longer be applied to local dictation.</translation>
+        <translation locale="es">Esta palabra o corrección dejará de aplicarse al dictado local.</translation>
+    </string>
+    <string name="gboard_patches_local_dictation_enabled_title">
+        <translation locale="en">Enable offline local dictation</translation>
+        <translation locale="es">Activar dictado local sin conexión</translation>
+    </string>
+    <string name="gboard_patches_local_dictation_enabled_summary">
+        <translation locale="en">When off, voice typing will not attempt offline dictation without internet.</translation>
+        <translation locale="es">Si lo desactivas, el teclado no intentará dictar sin conexión cuando no haya internet.</translation>
+    </string>
+    <string name="gboard_patches_local_section_recognition">
+        <translation locale="en">Voice recognition</translation>
+        <translation locale="es">Reconocimiento de voz</translation>
+    </string>
+    <string name="gboard_patches_local_section_formatting">
+        <translation locale="en">AI formatting &amp; polish</translation>
+        <translation locale="es">Formato y corrección con IA</translation>
+    </string>
+    <string name="gboard_patches_local_section_appearance">
+        <translation locale="en">Appearance</translation>
+        <translation locale="es">Apariencia</translation>
+    </string>
+    <string name="gboard_patches_local_section_data">
+        <translation locale="en">Dictionary &amp; storage</translation>
+        <translation locale="es">Diccionario y almacenamiento</translation>
+    </string>
+    <string name="gboard_patches_local_dict_nav_summary">
+        <translation locale="en">Custom words, replacements &amp; device dictionary</translation>
+        <translation locale="es">Palabras personalizadas, reemplazos y diccionario del teclado</translation>
+    </string>
+    <string name="gboard_patches_local_dict_section_source">
+        <translation locale="en">Dictionary source</translation>
+        <translation locale="es">Origen del diccionario</translation>
+    </string>
+    <string name="gboard_patches_local_dict_section_entries">
+        <translation locale="en">Custom entries</translation>
+        <translation locale="es">Entradas personalizadas</translation>
+    </string>
+    <string name="gboard_patches_local_models_manage_summary">
+        <translation locale="en">Inspect used space and remove downloaded models</translation>
+        <translation locale="es">Ver espacio ocupado y eliminar modelos descargados</translation>
+    </string>
+    <string name="gboard_patches_local_models_section_summary">
+        <translation locale="en">Storage usage</translation>
+        <translation locale="es">Uso de almacenamiento</translation>
+    </string>
+    <string name="gboard_patches_local_models_section_list">
+        <translation locale="en">Downloaded models</translation>
+        <translation locale="es">Modelos descargados</translation>
+    </string>
+    <string name="gboard_patches_local_models_total_title">
+        <translation locale="en">Total space used</translation>
+        <translation locale="es">Espacio total ocupado</translation>
     </string>
     <string name="gboard_patches_nemotron_unsupported">
         <translation locale="en">Local dictation requires an ARM64 build on Android 8 or later.</translation>

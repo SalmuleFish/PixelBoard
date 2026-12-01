@@ -102,7 +102,6 @@ android {
 dependencies {
     implementation("org.k2fsa:sherpa-onnx:${libs.versions.sherpa.onnx.get()}@aar")
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.1.20")
-    implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
@@ -259,23 +258,31 @@ val generateSettingsText = tasks.register("generateSettingsText") {
             appendLine()
             appendLine("    private static Map<String, Map<Integer, String>> createCatalogs() {")
             appendLine("        Map<String, Map<Integer, String>> catalogs = new HashMap<String, Map<Integer, String>>();")
-            declaredLocales.forEach { locale ->
-                appendLine("        {")
-                appendLine("            Map<Integer, String> map = new HashMap<Integer, String>();")
+            declaredLocales.forEachIndexed { index, locale ->
+                append("        catalogs.put(\"")
+                append(locale)
+                append("\", createCatalog_")
+                append(index)
+                appendLine("());")
+            }
+            appendLine("        return catalogs;")
+            appendLine("    }")
+            declaredLocales.forEachIndexed { index, locale ->
+                appendLine()
+                append("    private static Map<Integer, String> createCatalog_")
+                append(index)
+                appendLine("() {")
+                appendLine("        Map<Integer, String> map = new HashMap<Integer, String>();")
                 stringEntries.forEach { entry ->
-                    append("            map.put(R.string.")
+                    append("        map.put(R.string.")
                     append(entry.name)
                     append(", \"")
                     append(escapeJavaString(entry.translations.getValue(locale)))
                     appendLine("\");")
                 }
-                append("            catalogs.put(\"")
-                append(locale)
-                appendLine("\", map);")
-                appendLine("        }")
+                appendLine("        return map;")
+                appendLine("    }")
             }
-            appendLine("        return catalogs;")
-            appendLine("    }")
             appendLine("}")
         })
     }

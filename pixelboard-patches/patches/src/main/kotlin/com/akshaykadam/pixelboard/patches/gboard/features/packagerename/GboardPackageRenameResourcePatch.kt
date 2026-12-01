@@ -56,10 +56,15 @@ private fun applyManifestPackageOverride() = with(context) {
     for (path in GBOARD_VOICE_SETTINGS_XML_PATHS) {
         if (!get(path, false).isFile) continue
         document(path).use { voiceSettings ->
-            voiceSettings.documentElement.childElements("Preference")
-                .firstOrNull { it.androidAttribute("key")?.value == LOCAL_VOICE_TYPING_KEY }
-                ?.childElements("intent")?.firstOrNull()?.androidAttribute("targetPackage")
-                ?.value = GBOARD_PATCHED_PACKAGE_NAME
+            val nodes = voiceSettings.getElementsByTagName("Preference")
+            for (index in 0 until nodes.length) {
+                val preference = nodes.item(index) as? Element ?: continue
+                if (preference.androidAttribute("key")?.value == LOCAL_VOICE_TYPING_KEY) {
+                    preference.childElements("intent").firstOrNull()
+                        ?.androidAttribute("targetPackage")?.value = GBOARD_PATCHED_PACKAGE_NAME
+                    break
+                }
+            }
         }
     }
     applySpellCheckerXmlOverride()

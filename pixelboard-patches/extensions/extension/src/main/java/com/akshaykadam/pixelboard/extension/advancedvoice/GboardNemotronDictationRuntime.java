@@ -39,9 +39,6 @@ import java.util.Arrays;
 import java.util.concurrent.Future;
 
 public final class GboardNemotronDictationRuntime implements ServiceConnection {
-    private static final ComponentName TRANSCRYPTING_SERVICE = new ComponentName(
-            "app.transcrypting.mobile", "app.transcrypting.mobile.NemotronDictationService");
-    private static final String TRANSCRYPTING_AUTHORITY = "app.transcrypting.mobile.nemotron";
     private static final int START = 1;
     private static final int READY = 1;
     private static final int RESULT = 2;
@@ -89,12 +86,12 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     private static ComponentName selectedService(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+        if (!GboardAdvancedVoiceSettings.localDictationEnabled(context)
+                || Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                 || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                         != PackageManager.PERMISSION_GRANTED
                 || !prefersLocal(context)) return null;
-        if (localModelAvailable(context)) return localService(context);
-        return peerModelAvailable(context) ? TRANSCRYPTING_SERVICE : null;
+        return localModelAvailable(context) ? localService(context) : null;
     }
 
     private static boolean prefersLocal(Context context) {
@@ -114,12 +111,6 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
 
     static boolean localModelAvailable(Context context) {
         return supportsLocalModel(context) && Nemotron.getInstance(context.getFilesDir()).installed();
-    }
-
-    static boolean peerModelAvailable(Context context) {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && isServiceEnabled(context, TRANSCRYPTING_SERVICE)
-                && NemotronDictationService.remoteAvailable(context, TRANSCRYPTING_AUTHORITY);
     }
 
     private static ComponentName localService(Context context) {
@@ -352,7 +343,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                         formatting = LocalDictationFormatter.format(context, prepared,
                                 result -> main.post(() -> deliverResult(result)));
                         formatFallback = () -> deliverResult(LocalDictationFormatter.basicFormat(prepared));
-                        main.postDelayed(formatFallback, LocalDictationFormatter.TIMEOUT_MS);
+                        main.postDelayed(formatFallback, LocalDictationFormatter.timeoutMs(context));
                     }
                 }
             }
@@ -388,10 +379,11 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 throw new IOException("Microphone did not start");
             }
             main.post(this::startListening);
-            short[] samples = new short[1600];
+            short[] samples = new short[480];
             ByteBuffer pcm = ByteBuffer.allocate(samples.length * 2).order(ByteOrder.LITTLE_ENDIAN);
             long deadline = SystemClock.elapsedRealtime() + MAX_CAPTURE_MS;
             int remaining = SAMPLE_RATE * MAX_CAPTURE_SECONDS;
+            float smoothedLevel = 0f;
             while (!stopping && remaining > 0 && SystemClock.elapsedRealtime() < deadline) {
                 int count = recorder.read(samples, 0, Math.min(samples.length, remaining),
                         AudioRecord.READ_BLOCKING);
@@ -399,11 +391,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 pcm.asShortBuffer().put(samples, 0, count);
                 stream.write(pcm.array(), 0, count * 2);
                 remaining -= count;
-                int peak = 0;
-                for (int index = 0; index < count; index++) {
-                    peak = Math.max(peak, Math.abs((int) samples[index]));
-                }
-                int level = Math.min(100, peak * 100 / 8192);
+                smoothedLevel = computeWaveLevel(samples, count, smoothedLevel);
+                int level = Math.round(smoothedLevel);
                 main.post(() -> {
                     if (active == this && !stopping) callbacks.level(level);
                 });
@@ -425,6 +414,20 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             } catch (IOException ignored) {
             }
         }
+    }
+
+    static float computeWaveLevel(short[] samples, int count, float previousLevel) {
+        if (samples == null || count <= 0) return 0f;
+        double sumSquares = 0.0;
+        for (int index = 0; index < count; index++) {
+            double sample = samples[index];
+            sumSquares += sample * sample;
+        }
+        double rms = Math.sqrt(sumSquares / count);
+        double db = 20.0 * Math.log10(Math.max(rms, 1.0) / 32768.0);
+        float raw = (float) Math.max(0.0, Math.min(100.0, (db + 48.0) * (100.0 / 32.0)));
+        float alpha = raw >= previousLevel ? 0.78f : 0.45f;
+        return previousLevel + alpha * (raw - previousLevel);
     }
 
     private void startListening() {
@@ -508,7 +511,13 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 if (paint.getColorFilter() == waveFilter && waveFilter != null) paint.setColorFilter(null);
                 return;
             }
-            int color = GboardAdvancedVoiceSettings.waveColor(view.getContext()).argb;
+            GboardAdvancedVoiceSettings.WaveColor selected =
+                    GboardAdvancedVoiceSettings.waveColor(view.getContext());
+            if (selected.usesThemeColor()) {
+                if (paint.getColorFilter() == waveFilter && waveFilter != null) paint.setColorFilter(null);
+                return;
+            }
+            int color = selected.argb;
             if (waveFilter == null || waveFilterColor != color) {
                 waveFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
                 waveFilterColor = color;

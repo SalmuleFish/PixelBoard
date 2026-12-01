@@ -5,9 +5,7 @@ import com.akshaykadam.pixelboard.patches.gboard.shared.GboardMethodTarget
 import com.akshaykadam.pixelboard.patches.gboard.shared.childElements
 import com.akshaykadam.pixelboard.patches.gboard.shared.ensureManifestComponent
 import com.akshaykadam.pixelboard.patches.gboard.shared.ensureManifestUsesPermission
-import com.akshaykadam.pixelboard.patches.gboard.shared.ensureNamedManifestChild
 import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesExtensionCarrierPatch
-import com.akshaykadam.pixelboard.patches.gboard.shared.manifestAndroidAttribute
 import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeCallEmitter
 import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeCallId
 import com.akshaykadam.pixelboard.patches.gboard.shared.setManifestAndroidAttribute
@@ -19,8 +17,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
+internal val GBOARD_POLISHED_VOICE_SETTINGS_XML_PATHS =
+    listOf("res/xml/setting_jetson_voice.xml", "res/xml/setting_rambler_voice_typing.xml")
 internal val GBOARD_VOICE_SETTINGS_XML_PATHS =
-    listOf("res/xml/setting_voice.xml", "res/xml/setting_voice_unified.xml")
+    GBOARD_POLISHED_VOICE_SETTINGS_XML_PATHS + listOf("res/xml/setting_voice.xml")
 internal const val LOCAL_VOICE_TYPING_KEY = "pixelboard_local_voice_typing"
 
 private data class DictationTarget(
@@ -103,35 +103,17 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             val manifest = document.documentElement
             ensureManifestUsesPermission(document, manifest, "android.permission.INTERNET")
             ensureManifestUsesPermission(document, manifest, "android.permission.ACCESS_NETWORK_STATE")
-            ensureManifestUsesPermission(document, manifest, "com.google.android.apps.aicore.service.BIND_SERVICE")
             val application = manifest.childElements("application").first()
             ensureManifestComponent(document, application, "service", serviceName).apply {
-                setManifestAndroidAttribute("exported", "true")
+                setManifestAndroidAttribute("exported", "false")
                 setManifestAndroidAttribute("process", ":nemotron")
             }
-            ensureManifestComponent(document, application, "service",
-                "com.akshaykadam.pixelboard.extension.advancedvoice.LocalTextService").apply {
-                setManifestAndroidAttribute("exported", "true")
-                setManifestAndroidAttribute("process", ":local_text")
-            }
-            ensureManifestComponent(document, application, "provider", "$serviceName\$Status").apply {
-                setManifestAndroidAttribute("authorities", "com.akshaykadam.pixelboard.nemotron")
-                setManifestAndroidAttribute("exported", "true")
-                setManifestAndroidAttribute("process", ":nemotron")
-            }
-            val queries = manifest.childElements("queries").firstOrNull()
-                ?: document.createElement("queries").also(manifest::appendChild)
-            ensureNamedManifestChild(document, queries, "package", "app.transcrypting.mobile")
-            ensureNamedManifestChild(document, queries, "package", "com.google.android.aicore")
-            val peerAuthority = "app.transcrypting.mobile.nemotron"
-            val peerProvider = queries.childElements("provider").firstOrNull {
-                it.manifestAndroidAttribute("authorities") == peerAuthority
-            } ?: document.createElement("provider").also(queries::appendChild)
-            peerProvider.setManifestAndroidAttribute("authorities", peerAuthority)
             manifest.getAttribute("package")
         }
-        for (path in GBOARD_VOICE_SETTINGS_XML_PATHS) {
-            if (!get(path, false).isFile) continue
+        val targetPaths = GBOARD_POLISHED_VOICE_SETTINGS_XML_PATHS
+            .filter { get(it, false).isFile }
+            .ifEmpty { listOf("res/xml/setting_voice.xml").filter { get(it, false).isFile } }
+        for (path in targetPaths) {
             document(path).use { document ->
                 val root = document.documentElement
                 val preference = document.createElement("Preference").apply {
@@ -144,7 +126,13 @@ internal val gboardNemotronDictationPatch = resourcePatch {
                     setManifestAndroidAttribute("targetPackage", packageName)
                     setManifestAndroidAttribute("targetClass", GBOARD_PATCHES_SETTINGS_ACTIVITY_CLASS)
                 })
-                root.insertBefore(preference, root.childElements().firstOrNull()?.nextSibling)
+                if (path in GBOARD_POLISHED_VOICE_SETTINGS_XML_PATHS) {
+                    val category = document.createElement("androidx.preference.PreferenceCategory")
+                    category.appendChild(preference)
+                    root.insertBefore(category, root.firstChild)
+                } else {
+                    root.insertBefore(preference, root.childElements().firstOrNull()?.nextSibling)
+                }
             }
         }
 

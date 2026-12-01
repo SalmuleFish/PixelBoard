@@ -3,6 +3,11 @@ package com.akshaykadam.pixelboard.extension.advancedvoice;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import com.akshaykadam.pixelboard.extension.R;
@@ -14,15 +19,20 @@ public final class GboardAdvancedVoiceSettings {
     public static final String PREF_KEY_BACKEND =
             "pref_advanced_voice_backend";
     private static final String PREF_KEY_PREFER_NEMOTRON = "pref_prefer_nemotron_online";
+    private static final String PREF_KEY_LOCAL_DICTATION_ENABLED = "pref_local_dictation_enabled";
     private static final String PREF_KEY_FORMAT_DICTATION = "pref_format_local_dictation";
+    private static final String PREF_KEY_FORMATTER_MODEL = "pref_local_formatter_model";
     private static final String PREF_KEY_LAST_DICTATION_SOURCE = "pref_last_local_dictation_source";
     private static final String PREF_KEY_WAVE_COLOR = "pref_nemotron_wave_color";
+    private static final String PREF_KEY_CUSTOM_DICTIONARY = "pref_local_dictation_dictionary";
+    private static final String PREF_KEY_USE_SYSTEM_USER_DICTIONARY = "pref_local_use_system_user_dictionary";
     public static final String BACKEND_ADVANCED = "advanced";
     public static final String BACKEND_RAMBLER = "rambler";
     public static final boolean DEFAULT_ENABLED = true;
     public static final String DEFAULT_BACKEND = BACKEND_ADVANCED;
 
     enum WaveColor {
+        THEME(R.string.gboard_patches_nemotron_wave_theme, 0),
         PURPLE(R.string.gboard_patches_nemotron_wave_purple, 0xff8e9bff),
         BLUE(R.string.gboard_patches_nemotron_wave_blue, 0xff77c5ff),
         MINT(R.string.gboard_patches_nemotron_wave_mint, 0xff70d8ad),
@@ -35,6 +45,10 @@ public final class GboardAdvancedVoiceSettings {
         WaveColor(int label, int argb) {
             this.label = label;
             this.argb = argb;
+        }
+
+        boolean usesThemeColor() {
+            return argb == 0;
         }
     }
 
@@ -68,6 +82,16 @@ public final class GboardAdvancedVoiceSettings {
         }
     }
 
+    static boolean localDictationEnabled(Context context) {
+        return readBooleanStrict(preferences(context), PREF_KEY_LOCAL_DICTATION_ENABLED, true);
+    }
+
+    static void setLocalDictationEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return;
+        prefs.edit().putBoolean(PREF_KEY_LOCAL_DICTATION_ENABLED, enabled).commit();
+    }
+
     static boolean prefersNemotron(Context context) {
         return readBooleanStrict(preferences(context), PREF_KEY_PREFER_NEMOTRON, true);
     }
@@ -86,6 +110,19 @@ public final class GboardAdvancedVoiceSettings {
         SharedPreferences prefs = preferences(context);
         if (prefs == null) return;
         prefs.edit().putBoolean(PREF_KEY_FORMAT_DICTATION, enabled).apply();
+    }
+
+    static LocalDictationFormatter.Model formatterModel(Context context) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return LocalDictationFormatter.Model.LFM_350M;
+        Object raw = prefs.getAll().get(PREF_KEY_FORMATTER_MODEL);
+        return LocalDictationFormatter.Model.fromId(raw instanceof String stored ? stored : null);
+    }
+
+    static void setFormatterModel(Context context, LocalDictationFormatter.Model model) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null || model == null) return;
+        prefs.edit().putString(PREF_KEY_FORMATTER_MODEL, model.id).apply();
     }
 
     static LocalDictationFormatter.Source lastDictationSource(Context context) {
@@ -119,6 +156,70 @@ public final class GboardAdvancedVoiceSettings {
         SharedPreferences prefs = preferences(context);
         if (prefs == null || color == null) return;
         prefs.edit().putString(PREF_KEY_WAVE_COLOR, color.name()).apply();
+    }
+
+    static boolean usesSystemUserDictionary(Context context) {
+        return readBooleanStrict(preferences(context), PREF_KEY_USE_SYSTEM_USER_DICTIONARY, true);
+    }
+
+    static void setUsesSystemUserDictionary(Context context, boolean enabled) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return;
+        prefs.edit().putBoolean(PREF_KEY_USE_SYSTEM_USER_DICTIONARY, enabled).commit();
+    }
+
+    static List<String> customDictionaryEntries(Context context) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return Collections.emptyList();
+        Object raw = prefs.getAll().get(PREF_KEY_CUSTOM_DICTIONARY);
+        if (!(raw instanceof String stored) || stored.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, String> deduped = new LinkedHashMap<>();
+        for (String line : stored.split("\\R")) {
+            String normalized = LocalDictationDictionary.normalizeEntry(line);
+            if (!normalized.isEmpty()) {
+                deduped.put(normalized.toLowerCase(Locale.ROOT), normalized);
+            }
+        }
+        return new ArrayList<>(deduped.values());
+    }
+
+    static boolean addCustomDictionaryEntry(Context context, String rawEntry) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return false;
+        String normalized = LocalDictationDictionary.normalizeEntry(rawEntry);
+        if (normalized.isEmpty()) return false;
+        Map<String, String> updated = new LinkedHashMap<>();
+        for (String existing : customDictionaryEntries(context)) {
+            updated.put(existing.toLowerCase(Locale.ROOT), existing);
+        }
+        updated.put(normalized.toLowerCase(Locale.ROOT), normalized);
+        return writeCustomDictionaryEntries(prefs, updated);
+    }
+
+    static boolean removeCustomDictionaryEntry(Context context, String entry) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null || entry == null) return false;
+        String normalized = LocalDictationDictionary.normalizeEntry(entry);
+        if (normalized.isEmpty()) return false;
+        Map<String, String> updated = new LinkedHashMap<>();
+        for (String existing : customDictionaryEntries(context)) {
+            updated.put(existing.toLowerCase(Locale.ROOT), existing);
+        }
+        if (updated.remove(normalized.toLowerCase(Locale.ROOT)) == null) {
+            return false;
+        }
+        return writeCustomDictionaryEntries(prefs, updated);
+    }
+
+    private static boolean writeCustomDictionaryEntries(SharedPreferences prefs, Map<String, String> entries) {
+        StringBuilder sb = new StringBuilder();
+        for (String entry : entries.values()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(entry);
+        }
+        return prefs.edit().putString(PREF_KEY_CUSTOM_DICTIONARY, sb.toString()).commit();
     }
 
     public static boolean readEnabled(SharedPreferences preferences) {

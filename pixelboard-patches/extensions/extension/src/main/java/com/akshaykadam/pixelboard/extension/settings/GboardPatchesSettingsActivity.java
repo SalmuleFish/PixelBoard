@@ -11,11 +11,13 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.annotation.SuppressLint;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -61,12 +63,17 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.Interpolator;
 import android.view.animation.LinearInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.CheckedTextView;
 import android.widget.CompoundButton;
 import android.widget.EditText;
@@ -196,6 +203,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     private final Handler screenRefreshHandler = new Handler(Looper.getMainLooper());
     private final Runnable screenRefreshRunnable = this::refresh;
     private final Runnable deferredRenderRunnable = this::initializeFeaturesAndRenderSafely;
+    private final Runnable postToggleRefreshRunnable = this::renderCurrentScreenSafely;
     private final ExecutorService screenBuildExecutor =
             Executors.newSingleThreadExecutor(runnable -> {
                 Thread thread = new Thread(runnable, "GboardPatchesScreenBuild");
@@ -413,7 +421,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     private void showUnsupportedDeveloperOptionsPackageDialog(String packageName,
             int headerKeyResourceId) {
         String safePackageName = packageName == null ? "" : packageName;
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(R.string.gboard_patches_developer_options_package_warning_title)
                 .setMessage(GboardSettingsText.format(
                         this,
@@ -429,7 +437,6 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
-            tintDialogButtons(dialog);
         } catch (Throwable throwable) {
             Log.w(TAG, "Unable to show unsupported Gboard package warning", throwable);
             showDeveloperOptionsLaunchFailure(safePackageName);
@@ -556,7 +563,7 @@ public final class GboardPatchesSettingsActivity extends Activity
                 return row;
             }
         };
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(title)
                 .setSingleChoiceItems(adapter, checkedIndex, (dialogInterface, which) -> {
                     if (which < 0 || which >= values.length) {
@@ -591,7 +598,6 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
-            tintDialogButtons(dialog);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to show choice dialog", throwable);
         }
@@ -610,7 +616,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         }
         boolean[] selected = initiallySelected.clone();
         final Runnable[] pendingAction = new Runnable[1];
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+        Material3DialogBuilder builder = new Material3DialogBuilder()
                 .setTitle(title)
                 .setMultiChoiceItems(labels, selected,
                         (ignored, which, checked) -> {
@@ -620,9 +626,8 @@ public final class GboardPatchesSettingsActivity extends Activity
                         })
                 .setPositiveButton(positiveLabel, null)
                 .setNegativeButton(text(R.string.gboard_patches_dialog_cancel), null);
-        AlertDialog dialog = builder.create();
+        Material3Dialog dialog = builder.create();
         dialog.setOnShowListener(ignored -> {
-            tintDialogButtons(dialog);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 List<String> chosen = new ArrayList<String>();
                 for (int index = 0; index < values.length; index++) {
@@ -660,18 +665,20 @@ public final class GboardPatchesSettingsActivity extends Activity
             GboardPatchesSettingsContract.PositiveIntegerConsumer consumer) {
         EditText input = new EditText(this);
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setTextColor(palette.textPrimary);
+        input.setHintTextColor(palette.textSecondary);
         input.setHint(hint);
         input.setText(Integer.toString(initialValue));
         input.setSelectAllOnFocus(true);
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(24), dp(8), dp(24), 0);
+        container.setPadding(0, dp(4), 0, 0);
         container.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(title)
                 .setView(container)
                 .setPositiveButton(text(R.string.gboard_patches_dialog_save), null)
@@ -680,7 +687,6 @@ public final class GboardPatchesSettingsActivity extends Activity
                         null)
                 .create();
         dialog.setOnShowListener(ignored -> {
-            tintDialogButtons(dialog);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 int value = parsePositiveInteger(input.getText().toString());
                 if (value <= 0) {
@@ -703,6 +709,10 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setSoftInputMode(
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            }
             input.requestFocus();
             input.setSelection(input.getText().length());
         } catch (Throwable throwable) {
@@ -716,18 +726,20 @@ public final class GboardPatchesSettingsActivity extends Activity
         EditText input = new EditText(this);
         input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setTextColor(palette.textPrimary);
+        input.setHintTextColor(palette.textSecondary);
         input.setHint(hint);
         input.setText(initialValue == null ? "" : initialValue);
         input.setSelectAllOnFocus(true);
 
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(dp(24), dp(8), dp(24), 0);
+        container.setPadding(0, dp(4), 0, 0);
         container.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(title)
                 .setView(container)
                 .setPositiveButton(text(R.string.gboard_patches_dialog_save), null)
@@ -736,7 +748,6 @@ public final class GboardPatchesSettingsActivity extends Activity
                         null)
                 .create();
         dialog.setOnShowListener(ignored -> {
-            tintDialogButtons(dialog);
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
                 try {
                     consumer.accept(input.getText() == null ? "" : input.getText().toString());
@@ -754,6 +765,10 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setSoftInputMode(
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            }
             input.requestFocus();
             input.setSelection(input.getText().length());
         } catch (Throwable throwable) {
@@ -856,7 +871,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         }
         scrollView.addView(container);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(previewSpec.getTitle())
                 .setView(scrollView)
                 .setPositiveButton(text(R.string.gboard_patches_dialog_close), null)
@@ -874,7 +889,6 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
-            tintDialogButtons(dialog);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to show preview dialog", throwable);
         }
@@ -2414,11 +2428,11 @@ public final class GboardPatchesSettingsActivity extends Activity
     }
 
     private boolean navigateBack() {
-        if (standaloneFeatureMode) {
-            return true;
-        }
         GboardPatchesSettingsOrchestrator.State<GboardPatchesSettingsContract.Feature> state =
                 settingsOrchestrator.snapshot();
+        if (standaloneFeatureMode && state.getBackStack().isEmpty()) {
+            return true;
+        }
         if (state.getCurrent() != null) {
             boolean returningToRoot = state.getBackStack().isEmpty();
             requestScrollPositionOnNextScreenApply(
@@ -3015,6 +3029,12 @@ public final class GboardPatchesSettingsActivity extends Activity
 
     private void cancelScheduledScreenRefresh() {
         screenRefreshHandler.removeCallbacks(screenRefreshRunnable);
+        screenRefreshHandler.removeCallbacks(postToggleRefreshRunnable);
+    }
+
+    private void schedulePostToggleRefresh() {
+        screenRefreshHandler.removeCallbacks(postToggleRefreshRunnable);
+        screenRefreshHandler.postDelayed(postToggleRefreshRunnable, 260L);
     }
 
     private void showFatalFallbackScreen(String reason, Throwable throwable) {
@@ -3515,12 +3535,13 @@ public final class GboardPatchesSettingsActivity extends Activity
             textColumn.addView(toggleSupportLine);
         }
 
-        Switch switchView = new Switch(this);
+        Material3SwitchView switchView = new Material3SwitchView(this);
         switchView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        switchView.setClickable(false);
+        switchView.setFocusable(false);
         switchView.setShowText(false);
-        applySwitchTint(switchView);
         switchView.setChecked(rowModel.isChecked());
         switchView.setOnCheckedChangeListener((buttonView, isChecked) -> {
             try {
@@ -3530,7 +3551,7 @@ public final class GboardPatchesSettingsActivity extends Activity
                     } catch (Throwable throwable) {
                         Log.w(TAG, "Failed to toggle switch row", throwable);
                     }
-                    postToDecorView(this::renderCurrentScreenSafely);
+                    schedulePostToggleRefresh();
                 });
             } catch (RejectedExecutionException ignored) {
                 // Activity is already tearing down.
@@ -3741,6 +3762,11 @@ public final class GboardPatchesSettingsActivity extends Activity
                 titleView.setTextColor(palette.accent);
                 titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             }
+        } else if (rowModel instanceof GboardPatchesSettingsContract.DangerRow && rowModel.isEnabled()) {
+            boolean nightMode = (getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            titleView.setTextColor(nightMode ? 0xFFF28B82 : 0xFFC5221F);
+            titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         }
         final ImageView finalIconView = iconView;
         row.setOnClickListener(view -> {
@@ -3856,6 +3882,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         View row = createCommandRow(rowModel);
         row.setOnClickListener(view -> {
             if (row.isEnabled()) {
+                Log.i(TAG, "DangerRow clicked: " + rowModel.getTitle());
                 showConfirmDialog(
                         rowModel.getConfirmTitle(),
                         rowModel.getConfirmMessage(),
@@ -4139,7 +4166,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     }
 
     private void bindSwitchRowState(LinearLayout row, TextView titleView, TextView summaryView,
-            LinearLayout supportLine, Switch switchView, boolean enabled) {
+            LinearLayout supportLine, CompoundButton switchView, boolean enabled) {
         row.setEnabled(enabled);
         row.setClickable(enabled);
         switchView.setEnabled(enabled);
@@ -4155,185 +4182,149 @@ public final class GboardPatchesSettingsActivity extends Activity
         row.setAlpha(enabled ? 1f : 0.92f);
     }
 
-    private void applySwitchTint(Switch switchView) {
-        switchView.setThumbTintList(null);
-        switchView.setTrackTintList(null);
-        switchView.setTrackDrawable(new Material3SwitchTrackDrawable());
-        switchView.setThumbDrawable(new Material3SwitchThumbDrawable());
-        switchView.setSwitchMinWidth(dp(52));
-        switchView.setThumbTextPadding(0);
-        switchView.setShowText(false);
-    }
-
-    private final class Material3SwitchTrackDrawable extends Drawable {
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final class Material3SwitchView extends CompoundButton {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean isChecked = false;
-        private boolean isEnabled = true;
-
-        Material3SwitchTrackDrawable() {
-            fillPaint.setStyle(Paint.Style.FILL);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeWidth(dp(2));
-        }
-
-        @Override
-        public boolean isStateful() {
-            return true;
-        }
-
-        @Override
-        protected boolean onStateChange(int[] state) {
-            boolean checked = false;
-            boolean enabled = false;
-            for (int s : state) {
-                if (s == android.R.attr.state_checked) {
-                    checked = true;
-                }
-                if (s == android.R.attr.state_enabled) {
-                    enabled = true;
-                }
-            }
-            if (isChecked != checked || isEnabled != enabled) {
-                isChecked = checked;
-                isEnabled = enabled;
-                invalidateSelf();
-                return true;
-            }
-            return false;
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            float radius = bounds.height() / 2f;
-            if (isChecked) {
-                fillPaint.setColor(isEnabled ? palette.accent : blendAlpha(palette.accent, 0.38f));
-                canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, fillPaint);
-            } else {
-                fillPaint.setColor(isEnabled ? palette.switchTrackUnchecked : blendAlpha(palette.switchTrackUnchecked, 0.38f));
-                canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, fillPaint);
-            }
-        }
-
-        @Override
-        public int getIntrinsicWidth() {
-            return dp(52);
-        }
-
-        @Override
-        public int getIntrinsicHeight() {
-            return dp(32);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            fillPaint.setAlpha(alpha);
-            strokePaint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            fillPaint.setColorFilter(colorFilter);
-            strokePaint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    }
-
-    private final class Material3SwitchThumbDrawable extends Drawable {
         private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint checkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path checkPath = new Path();
-        private boolean isChecked = false;
-        private boolean isEnabled = true;
+        private final Interpolator interpolator;
+        private ValueAnimator animator;
+        private float progress;
+        private boolean initialized;
 
-        Material3SwitchThumbDrawable() {
+        Material3SwitchView(Context context) {
+            super(context);
+            setButtonDrawable(null);
+            setBackground(null);
+            setPadding(0, 0, 0, 0);
+            setText("");
+            setMinWidth(0);
+            setMinimumWidth(0);
+            setMinHeight(0);
+            setMinimumHeight(0);
+
+            trackPaint.setStyle(Paint.Style.FILL);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(dp(2));
             thumbPaint.setStyle(Paint.Style.FILL);
             checkPaint.setStyle(Paint.Style.STROKE);
             checkPaint.setStrokeCap(Paint.Cap.ROUND);
             checkPaint.setStrokeJoin(Paint.Join.ROUND);
             checkPaint.setStrokeWidth(dp(2.2f));
+            interpolator = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                    ? new PathInterpolator(0.2f, 0f, 0f, 1f)
+                    : new AccelerateDecelerateInterpolator();
+        }
+
+        void setShowText(boolean ignored) {
         }
 
         @Override
-        public boolean isStateful() {
-            return true;
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(
+                    resolveSize(dp(52), widthMeasureSpec),
+                    resolveSize(dp(32), heightMeasureSpec));
         }
 
         @Override
-        protected boolean onStateChange(int[] state) {
-            boolean checked = false;
-            boolean enabled = false;
-            for (int s : state) {
-                if (s == android.R.attr.state_checked) {
-                    checked = true;
+        public void setChecked(boolean checked) {
+            boolean wasChecked = isChecked();
+            super.setChecked(checked);
+            float target = checked ? 1f : 0f;
+            if (!initialized || !isAttachedToWindow() || !isLaidOut()) {
+                if (animator != null) {
+                    animator.cancel();
+                    animator = null;
                 }
-                if (s == android.R.attr.state_enabled) {
-                    enabled = true;
-                }
+                progress = target;
+                initialized = true;
+                invalidate();
+                return;
             }
-            if (isChecked != checked || isEnabled != enabled) {
-                isChecked = checked;
-                isEnabled = enabled;
-                invalidateSelf();
-                return true;
+            if (wasChecked == checked && animator == null) {
+                return;
             }
-            return false;
+            if (animator != null) {
+                animator.cancel();
+            }
+            animator = ValueAnimator.ofFloat(progress, target);
+            animator.setDuration(220L);
+            animator.setInterpolator(interpolator);
+            animator.addUpdateListener(anim -> {
+                progress = (Float) anim.getAnimatedValue();
+                invalidate();
+            });
+            animator.start();
         }
 
         @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            float cx = bounds.exactCenterX();
-            float cy = bounds.exactCenterY();
+        protected void onDetachedFromWindow() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float width = getWidth();
+            float height = getHeight();
+            if (width <= 0f || height <= 0f) {
+                return;
+            }
             float density = getResources().getDisplayMetrics().density;
+            float radius = height / 2f;
+            boolean enabled = isEnabled();
 
-            if (isChecked) {
-                thumbPaint.setColor(isEnabled ? palette.onPrimary : blendAlpha(palette.onPrimary, 0.6f));
-                canvas.drawCircle(cx, cy, 12f * density, thumbPaint);
+            int trackColor = blendColors(palette.switchTrackUnchecked, palette.accent, progress);
+            trackPaint.setColor(enabled ? trackColor : blendAlpha(trackColor, 0.38f));
+            canvas.drawRoundRect(0f, 0f, width, height, radius, radius, trackPaint);
 
-                checkPaint.setColor(isEnabled ? palette.accent : blendAlpha(palette.accent, 0.6f));
+            float outlineStrength = 1f - progress;
+            if (outlineStrength > 0.01f) {
+                float inset = dp(1);
+                float strokeRadius = Math.max(0f, radius - inset);
+                strokePaint.setColor(blendAlpha(
+                        palette.switchThumbUnchecked,
+                        outlineStrength * (enabled ? 1f : 0.38f)));
+                canvas.drawRoundRect(inset, inset, width - inset, height - inset,
+                        strokeRadius, strokeRadius, strokePaint);
+            }
+
+            boolean isRtl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1
+                    && getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            float visualProgress = isRtl ? (1f - progress) : progress;
+            float cx = radius + visualProgress * Math.max(0f, width - (2f * radius));
+            float cy = height / 2f;
+            float thumbRadius = (8f + 4f * progress) * density;
+
+            int thumbColor = blendColors(palette.switchThumbUnchecked, palette.onPrimary, progress);
+            thumbPaint.setColor(enabled ? thumbColor : blendAlpha(thumbColor, enabled && isChecked() ? 0.6f : 0.38f));
+            canvas.drawCircle(cx, cy, thumbRadius, thumbPaint);
+
+            if (progress > 0.35f) {
+                float checkT = Math.min(1f, (progress - 0.35f) / 0.65f);
+                float checkScale = 0.6f + 0.4f * checkT;
+                checkPaint.setColor(blendAlpha(palette.accent, checkT * (enabled ? 1f : 0.6f)));
                 checkPath.reset();
-                checkPath.moveTo(cx - (4.2f * density), cy - (0.2f * density));
-                checkPath.lineTo(cx - (1.2f * density), cy + (3.0f * density));
-                checkPath.lineTo(cx + (4.5f * density), cy - (3.2f * density));
+                checkPath.moveTo(cx - (4.2f * density * checkScale), cy - (0.2f * density * checkScale));
+                checkPath.lineTo(cx - (1.2f * density * checkScale), cy + (3.0f * density * checkScale));
+                checkPath.lineTo(cx + (4.5f * density * checkScale), cy - (3.2f * density * checkScale));
                 canvas.drawPath(checkPath, checkPaint);
-            } else {
-                thumbPaint.setColor(isEnabled ? palette.switchThumbUnchecked : blendAlpha(palette.switchThumbUnchecked, 0.38f));
-                canvas.drawCircle(cx, cy, 8f * density, thumbPaint);
             }
         }
+    }
 
-        @Override
-        public int getIntrinsicWidth() {
-            return dp(32);
-        }
-
-        @Override
-        public int getIntrinsicHeight() {
-            return dp(32);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            thumbPaint.setAlpha(alpha);
-            checkPaint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            thumbPaint.setColorFilter(colorFilter);
-            checkPaint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
+    private static int blendColors(int fromColor, int toColor, float fraction) {
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        float inv = 1f - clamped;
+        int a = Math.round(Color.alpha(fromColor) * inv + Color.alpha(toColor) * clamped);
+        int r = Math.round(Color.red(fromColor) * inv + Color.red(toColor) * clamped);
+        int g = Math.round(Color.green(fromColor) * inv + Color.green(toColor) * clamped);
+        int b = Math.round(Color.blue(fromColor) * inv + Color.blue(toColor) * clamped);
+        return Color.argb(a, r, g, b);
     }
 
     private void runSafely(String operationName, Runnable action) {
@@ -4728,7 +4719,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     }
 
     private void showConfirmDialog(String title, String message, Runnable confirmAction) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Material3Dialog dialog = new Material3DialogBuilder()
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton(text(R.string.gboard_patches_confirm_action),
@@ -4742,82 +4733,335 @@ public final class GboardPatchesSettingsActivity extends Activity
         try {
             dialog.show();
             onManagedDialogShown();
-            tintDialogButtons(dialog);
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to show confirmation dialog", throwable);
         }
     }
 
-    private void tintDialogButtons(AlertDialog dialog) {
-        if (dialog == null) {
-            return;
-        }
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(
-                    buildCardDrawable(palette.surfaceAlt, palette.surfaceStroke, dp(28)));
-        }
-        if (dialog.getListView() != null) {
-            ListView listView = dialog.getListView();
-            listView.setDivider(null);
-            listView.setSelector(buildRippleDrawable(dp(16)));
-            listView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            ColorStateList radioTint = new ColorStateList(
-                    new int[][] {
-                            new int[] { android.R.attr.state_checked },
-                            new int[] { -android.R.attr.state_checked }
-                    },
-                    new int[] {
-                            palette.accent,
-                            blendAlpha(palette.textSecondary, 0.6f)
-                    });
-            listView.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-                @Override
-                public void onChildViewAdded(View parent, View child) {
-                    if (child instanceof CheckedTextView) {
-                        CheckedTextView checkedView = (CheckedTextView) child;
-                        checkedView.setTextColor(palette.textPrimary);
-                        checkedView.setCheckMarkTintList(radioTint);
-                    }
-                }
+    private final class Material3Dialog extends Dialog {
+        private final int dialogWidth;
+        TextView positiveButton;
+        TextView negativeButton;
 
-                @Override
-                public void onChildViewRemoved(View parent, View child) {
-                }
-            });
-            for (int i = 0; i < listView.getChildCount(); i++) {
-                View child = listView.getChildAt(i);
-                if (child instanceof CheckedTextView) {
-                    CheckedTextView checkedView = (CheckedTextView) child;
-                    checkedView.setTextColor(palette.textPrimary);
-                    checkedView.setCheckMarkTintList(radioTint);
-                }
+        Material3Dialog(Context context, int dialogWidth) {
+            super(context);
+            this.dialogWidth = dialogWidth;
+            requestWindowFeature(Window.FEATURE_NO_TITLE);
+        }
+
+        TextView getButton(int which) {
+            if (which == DialogInterface.BUTTON_POSITIVE) {
+                return positiveButton;
+            }
+            if (which == DialogInterface.BUTTON_NEGATIVE) {
+                return negativeButton;
+            }
+            return null;
+        }
+
+        @Override
+        protected void onStart() {
+            super.onStart();
+            Window window = getWindow();
+            if (window != null) {
+                window.setLayout(dialogWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
             }
         }
-        try {
-            int titleId = getResources().getIdentifier("alertTitle", "id", "android");
-            if (titleId != 0) {
-                TextView titleView = dialog.findViewById(titleId);
-                if (titleView != null) {
-                    titleView.setTextColor(palette.textPrimary);
-                }
+    }
+
+    private final class Material3DialogBuilder {
+        private CharSequence title;
+        private CharSequence message;
+        private View customView;
+        private ListAdapter singleChoiceAdapter;
+        private DialogInterface.OnClickListener singleChoiceListener;
+        private String[] multiChoiceLabels;
+        private boolean[] multiChoiceChecked;
+        private DialogInterface.OnMultiChoiceClickListener multiChoiceListener;
+        private CharSequence positiveText;
+        private DialogInterface.OnClickListener positiveListener;
+        private CharSequence negativeText;
+        private DialogInterface.OnClickListener negativeListener;
+
+        Material3DialogBuilder setTitle(CharSequence value) {
+            this.title = value;
+            return this;
+        }
+
+        Material3DialogBuilder setTitle(int titleRes) {
+            this.title = text(titleRes);
+            return this;
+        }
+
+        Material3DialogBuilder setMessage(CharSequence value) {
+            this.message = value;
+            return this;
+        }
+
+        Material3DialogBuilder setView(View view) {
+            this.customView = view;
+            return this;
+        }
+
+        Material3DialogBuilder setSingleChoiceItems(
+                ListAdapter adapter, int checkedIndex, DialogInterface.OnClickListener listener) {
+            this.singleChoiceAdapter = adapter;
+            this.singleChoiceListener = listener;
+            return this;
+        }
+
+        Material3DialogBuilder setMultiChoiceItems(
+                String[] labels, boolean[] checked, DialogInterface.OnMultiChoiceClickListener listener) {
+            this.multiChoiceLabels = labels;
+            this.multiChoiceChecked = checked;
+            this.multiChoiceListener = listener;
+            return this;
+        }
+
+        Material3DialogBuilder setPositiveButton(
+                CharSequence label, DialogInterface.OnClickListener listener) {
+            this.positiveText = label;
+            this.positiveListener = listener;
+            return this;
+        }
+
+        Material3DialogBuilder setPositiveButton(
+                int labelRes, DialogInterface.OnClickListener listener) {
+            return setPositiveButton(text(labelRes), listener);
+        }
+
+        Material3DialogBuilder setNegativeButton(
+                CharSequence label, DialogInterface.OnClickListener listener) {
+            this.negativeText = label;
+            this.negativeListener = listener;
+            return this;
+        }
+
+        Material3DialogBuilder setNegativeButton(
+                int labelRes, DialogInterface.OnClickListener listener) {
+            return setNegativeButton(text(labelRes), listener);
+        }
+
+        Material3Dialog create() {
+            Context context = GboardPatchesSettingsActivity.this;
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            int dialogWidth = Math.min(dp(420), Math.round(screenWidth * 0.90f));
+            int maxBodyHeight = Math.round(screenHeight * 0.55f);
+
+            Material3Dialog dialog = new Material3Dialog(context, dialogWidth);
+
+            LinearLayout card = new LinearLayout(context);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(buildCardDrawable(palette.surfaceAlt, palette.surfaceStroke, dp(28)));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                card.setClipToOutline(true);
             }
-            TextView messageView = dialog.findViewById(android.R.id.message);
-            if (messageView != null) {
+            card.setPadding(dp(24), dp(22), dp(24), dp(16));
+
+            if (!TextUtils.isEmpty(title)) {
+                TextView titleView = new TextView(context);
+                titleView.setText(title);
+                titleView.setTextColor(palette.textPrimary);
+                titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+                titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                titleView.setGravity(Gravity.START);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                    titleView.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+                }
+                LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                titleParams.bottomMargin = dp(12);
+                card.addView(titleView, titleParams);
+            }
+
+            if (!TextUtils.isEmpty(message)) {
+                TextView messageView = new TextView(context);
+                messageView.setText(message);
                 messageView.setTextColor(palette.textSecondary);
+                messageView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                messageView.setLineSpacing(dp(2), 1.15f);
+                messageView.setGravity(Gravity.START);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                    messageView.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+                }
+                LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                msgParams.bottomMargin = dp(12);
+                card.addView(messageView, msgParams);
             }
-        } catch (Throwable ignored) {
+
+            if (singleChoiceAdapter != null) {
+                ScrollView listScroll = buildMaxHeightScrollView(context, maxBodyHeight);
+                LinearLayout listContainer = new LinearLayout(context);
+                listContainer.setOrientation(LinearLayout.VERTICAL);
+                for (int i = 0; i < singleChoiceAdapter.getCount(); i++) {
+                    final int position = i;
+                    View itemView = singleChoiceAdapter.getView(position, null, listContainer);
+                    itemView.setBackground(buildRippleDrawable(dp(16)));
+                    itemView.setClickable(true);
+                    itemView.setFocusable(true);
+                    itemView.setOnClickListener(v -> {
+                        if (singleChoiceListener != null) {
+                            singleChoiceListener.onClick(dialog, position);
+                        }
+                    });
+                    listContainer.addView(itemView, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                listScroll.addView(listContainer);
+                card.addView(listScroll, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if (multiChoiceLabels != null && multiChoiceChecked != null) {
+                ScrollView listScroll = buildMaxHeightScrollView(context, maxBodyHeight);
+                LinearLayout listContainer = new LinearLayout(context);
+                listContainer.setOrientation(LinearLayout.VERTICAL);
+                ColorStateList checkTint = new ColorStateList(
+                        new int[][] {
+                                new int[] { android.R.attr.state_checked },
+                                new int[] { -android.R.attr.state_checked }
+                        },
+                        new int[] {
+                                palette.accent,
+                                blendAlpha(palette.textSecondary, 0.6f)
+                        });
+                for (int i = 0; i < multiChoiceLabels.length; i++) {
+                    final int position = i;
+                    AccessibleRow row = new AccessibleRow(context);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    row.setMinimumHeight(dp(48));
+                    row.setBackground(buildRippleDrawable(dp(16)));
+
+                    CheckBox checkBox = new CheckBox(context);
+                    checkBox.setClickable(false);
+                    checkBox.setFocusable(false);
+                    checkBox.setChecked(multiChoiceChecked[position]);
+                    checkBox.setButtonTintList(checkTint);
+                    row.describeAs(checkBox, CheckBox.class);
+                    row.addView(checkBox, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                    TextView label = new TextView(context);
+                    label.setText(multiChoiceLabels[position]);
+                    label.setTextColor(palette.textPrimary);
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+                    LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    labelParams.leftMargin = dp(12);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                        labelParams.setMarginStart(dp(12));
+                    }
+                    row.addView(label, labelParams);
+
+                    row.setOnClickListener(v -> {
+                        boolean next = !checkBox.isChecked();
+                        checkBox.setChecked(next);
+                        multiChoiceChecked[position] = next;
+                        if (multiChoiceListener != null) {
+                            multiChoiceListener.onClick(dialog, position, next);
+                        }
+                    });
+                    listContainer.addView(row, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                listScroll.addView(listContainer);
+                card.addView(listScroll, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            } else if (customView != null) {
+                card.addView(customView, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+
+            if (negativeText != null || positiveText != null) {
+                LinearLayout buttonBar = new LinearLayout(context);
+                buttonBar.setOrientation(LinearLayout.HORIZONTAL);
+                buttonBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+                LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                barParams.topMargin = dp(14);
+
+                if (negativeText != null) {
+                    TextView neg = buildDialogButton(context, negativeText, v -> {
+                        if (negativeListener != null) {
+                            negativeListener.onClick(dialog, DialogInterface.BUTTON_NEGATIVE);
+                        }
+                        dialog.dismiss();
+                    });
+                    dialog.negativeButton = neg;
+                    buttonBar.addView(neg);
+                }
+                if (positiveText != null) {
+                    TextView pos = buildDialogButton(context, positiveText, v -> {
+                        if (positiveListener != null) {
+                            positiveListener.onClick(dialog, DialogInterface.BUTTON_POSITIVE);
+                        }
+                        dialog.dismiss();
+                    });
+                    LinearLayout.LayoutParams posParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (negativeText != null) {
+                        posParams.leftMargin = dp(8);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                            posParams.setMarginStart(dp(8));
+                        }
+                    }
+                    dialog.positiveButton = pos;
+                    buttonBar.addView(pos, posParams);
+                }
+                card.addView(buttonBar, barParams);
+            }
+
+            dialog.setContentView(card);
+            dialog.setCancelable(true);
+            dialog.setCanceledOnTouchOutside(true);
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                window.setDimAmount(0.45f);
+                window.setLayout(dialogWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+            return dialog;
         }
-        TextView positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (positiveButton != null) {
-            positiveButton.setTextColor(palette.accent);
+
+        private ScrollView buildMaxHeightScrollView(Context context, int maxBodyHeight) {
+            return new ScrollView(context) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int boundedHeight = View.MeasureSpec.makeMeasureSpec(
+                            maxBodyHeight, View.MeasureSpec.AT_MOST);
+                    super.onMeasure(widthMeasureSpec, boundedHeight);
+                }
+            };
         }
-        TextView negativeButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-        if (negativeButton != null) {
-            negativeButton.setTextColor(palette.accent);
-        }
-        TextView neutralButton = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-        if (neutralButton != null) {
-            neutralButton.setTextColor(palette.accent);
+
+        private TextView buildDialogButton(
+                Context context, CharSequence label, View.OnClickListener clickListener) {
+            TextView btn = new TextView(context);
+            btn.setText(label);
+            btn.setTextColor(palette.accent);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            btn.setGravity(Gravity.CENTER);
+            btn.setMinimumHeight(dp(44));
+            btn.setPadding(dp(16), dp(10), dp(16), dp(10));
+            btn.setBackground(buildRippleDrawable(dp(20)));
+            btn.setClickable(true);
+            btn.setFocusable(true);
+            btn.setOnClickListener(clickListener);
+            return btn;
         }
     }
 

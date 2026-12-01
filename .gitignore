@@ -1,7 +1,9 @@
 # Gradle & build caches
 .gradle/
+**/.kotlin/
 build/
 **/build/
+local.properties
 .idea/
 *.iml
 .DS_Store
@@ -10,7 +12,7 @@ build/
 tools/patcher-data/
 tools/*keystore*/
 tools/APKEditor*.jar
-tools/morphe-data/*.keystore
+tools/morphe-data/
 *.keystore
 *.jks
 *.pass
@@ -27,14 +29,20 @@ output/patching-result*.json
 input/*
 !input/.gitkeep
 
-# Log files
+# Log files & debug dumps
 *.log
+*.hprof
+*.dump.xml
 
-# Scratch directory
+# Scratch directories
 scratch/
+scratch_*/
 
 __pycache__/
 *.pyc
 
 # Local AI assistant instructions (private to this workspace)
 AI_INSTRUCTIONS.md
+
+# Local-only dictation formatter test suite (kept on disk, not tracked)
+pixelboard-patches/extensions/extension/src/test/java/com/akshaykadam/pixelboard/extension/advancedvoice/LocalDictationFormatterTest.java

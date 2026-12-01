@@ -102,6 +102,38 @@ final class Nemotron {
                 && new File(directory, "tokens.txt").length() == FILES[2].bytes;
     }
 
+    long storageBytes() {
+        File[] files = directory.listFiles();
+        if (files == null) return 0L;
+        long total = 0L;
+        for (File file : files) {
+            if (file.isFile()) total += file.length();
+        }
+        return total;
+    }
+
+    synchronized boolean delete() {
+        if (recognizer != null) {
+            try {
+                recognizer.release();
+            } catch (RuntimeException ignored) {
+            } finally {
+                recognizer = null;
+            }
+        }
+        boolean ok = true;
+        File ready = new File(directory, "ready");
+        if (ready.exists() && !ready.delete()) ok = false;
+        File[] files = directory.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.exists() && !file.delete()) ok = false;
+            }
+        }
+        if (directory.exists() && !directory.delete()) ok = false;
+        return ok || !directory.exists();
+    }
+
     void install(Progress progress) throws IOException {
         Files.createDirectories(directory.toPath());
         long total = 0;
@@ -261,7 +293,7 @@ final class Nemotron {
         long modelLoadMs = load();
         StringBuilder text = new StringBuilder();
         long totalSamples = (audio.size() - HEADER_BYTES) / 2;
-        byte[] pcm = new byte[SAMPLE_RATE * 20 * 2];
+        byte[] pcm = new byte[SAMPLE_RATE * 30 * 2];
         ByteBuffer littleEndian = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
         long position = 0;
         while (position < totalSamples) {
@@ -284,7 +316,7 @@ final class Nemotron {
                 recognizer.decode(stream);
                 String part = recognizer.getResult(stream).getText().trim();
                 if (!part.isEmpty()) {
-                    if (text.length() > 0) text.append("\n\n");
+                    if (text.length() > 0) text.append(' ');
                     text.append(part);
                 }
             } finally {
@@ -298,7 +330,7 @@ final class Nemotron {
 
     private static int findPause(ByteBuffer pcm, int count) {
         int window = SAMPLE_RATE / 10;
-        int start = count - 3 * SAMPLE_RATE;
+        int start = Math.max(0, count - 5 * SAMPLE_RATE);
         long minEnergy = Long.MAX_VALUE;
         int cut = count;
         for (int offset = start; offset + window <= count; offset += window) {

@@ -1,11 +1,11 @@
 <div align="center">
 
-# PixelBoard — Security & Privacy Hardened Fork (v1.4.0)
+# PixelBoard — Security & Privacy Hardened Fork (v1.4.2)
 
-**Versión auditada y endurecida en seguridad y privacidad de PixelBoard (Mod de Gboard v18.5.3 y v18.6.3 con Rambler Voice Typing, AI Writing Tools y Simple Calculator) [Sin Root].**
+**Versión auditada y endurecida en seguridad y privacidad de PixelBoard (Mod de Gboard v18.5.3 y v18.6.3 con Rambler Voice Typing, Dictado Local Offline con Nemotron + LLM, AI Writing Tools, Up-Flick Uppercase y Simple Calculator) [Sin Root].**
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.4.0--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.2--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
   <img src="https://img.shields.io/badge/Android-10%20to%2016-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android Support"/>
   <img src="https://img.shields.io/badge/Architecture-arm64--v8a-blue?style=flat-square" alt="Arch Support"/>
   <img src="https://img.shields.io/badge/Base%20App-Gboard%20v18.5.3%20%7C%20v18.6.3-orange?style=flat-square&logo=google" alt="Base Gboard"/>
@@ -23,7 +23,7 @@ Un teclado móvil es uno de los componentes más críticos de privacidad en Andr
 
 | Área auditada | En el repositorio original | En este Fork endurecido |
 | :--- | :--- | :--- |
-| **Auto-actualizador y conexiones a GitHub** | Incluye `PixelBoardUpdateManager`, `PixelBoardUpdateFeature` y `ReleaseInfo` que se conectan a `api.github.com` y descargan APKs. | **Eliminado al 100%** (tanto del código fuente como del binario `.mpp`). Cero conexiones a `api.github.com` ni a ningún servidor ajeno a Google. |
+| **Auto-actualizador y conexiones de red** | Incluye `PixelBoardUpdateManager`, `PixelBoardUpdateFeature` y `ReleaseInfo` que se conectan a `api.github.com` y descargan APKs. | **Actualizador eliminado al 100%** (código fuente y `.mpp`), sin telemetría ni conexiones ocultas. Las descargas opcionales de modelos offline (Nemotron ASR y formateadores GGUF) son estrictamente bajo demanda del usuario, desde commits fijados en Hugging Face con verificación criptográfica SHA-256 y sin dependencias de apps externas. |
 | **Permiso de instalación de paquetes** | Inyecta `android.permission.REQUEST_INSTALL_PACKAGES` en el `AndroidManifest.xml`. | **Eliminado.** El teclado no tiene permiso para solicitar ni instalar paquetes APK. |
 | **Exposición de componentes IPC (`AndroidManifest.xml`)** | `GboardPatchesSettingsActivity` se inyecta con `android:exported="true"` y `GboardPatchesSettingsProvider` con `android:grantUriPermissions="true"`. | **Cerrado (`false`).** Ambos componentes quedan con `exported="false"` y `grantUriPermissions="false"` para impedir que otras apps del teléfono lean o modifiquen la configuración del teclado. |
 | **Contexto de pantalla (`screen_context_opt_in`)** | Activado por defecto (`true`) al inicializar preferencias. | **Desactivado por defecto (`false`).** Solo se activa si el usuario lo habilita manualmente. |
@@ -31,7 +31,7 @@ Un teclado móvil es uno de los componentes más críticos de privacidad en Andr
 | **Verificación de Speech Services de Google** | Comprueba únicamente la existencia del nombre de paquete `com.google.android.tts`. | **Verificación criptográfica SHA-256.** `GboardSpeechServicesDetector` valida la huella del certificado oficial de Google LLC antes de enlazar con el motor de voz. |
 | **Calculadora integrada (`Simple Calculator`)** | Desactivada o ausente en el menú de parches para Gboard 18.6.3. | **Activa y protegida.** Adaptada a Gboard 18.5.3 y 18.6.3 (`Lpbk;`). Detección y omisión estricta de campos de contraseñas (`TYPE_TEXT_VARIATION_PASSWORD`, `WEB_PASSWORD`, `NUMBER_VARIATION_PASSWORD`). Ejecución 100% matemática local offline sin conexión de red. |
 | **Controles de voz Gemini Rambler** | Disposición incómoda sin botón de cancelar en versiones recientes. | **Restaurados ergonómicamente.** Botón de cancelar `✕` a la izquierda y botón de minimizar `⌄⌄` en el extremo derecho junto a la tecla de grabación, compatibles con Gboard 18.5.3 y 18.6.3. |
-| **Pantalla de Ajustes Avanzados** | Intentaba descargar actualizaciones por red y dependía de recursos XML que causaban cierres forzados. | **Endurecida y offline.** Sin llamadas a APIs externas. Catálogo de textos incrustado en memoria (`GboardSettingsTextCatalog`) con soporte para 19 idiomas (Español, Inglés, etc.) y protección contra excepciones. |
+| **Pantalla de Ajustes Avanzados** | Intentaba descargar actualizaciones por red y dependía de recursos XML que causaban cierres forzados. | **Endurecida y offline.** Sin llamadas a APIs externas de actualización ni registro en logs de transcripciones, audio o diccionario personal. Catálogo de textos incrustado en memoria (`GboardSettingsTextCatalog`) con soporte multilingüe, diálogos Material 3 programáticos (sin cierres por `AlertDialog` en Samsung One UI) e interruptores animados suaves. |
 | **Claves criptográficas de firma (Keystores)** | Incluye `morphe.keystore` e `imported.keystore` públicos en el repositorio con contraseñas conocidas. | **Eliminados del repositorio.** Cada usuario genera y utiliza su propia llave privada local RSA-4096 en `tools/patcher-data/` (ignorada por Git). |
 
 ---
@@ -54,11 +54,22 @@ Además del endurecimiento de seguridad y privacidad, este fork incluye las últ
 - **Seguridad de carga y estabilidad en Ajustes:** Verificación de disponibilidad del *split* nativo en 18.6.3 (*readiness gate*) antes de activar Advanced Voice y limpieza del parche de etiquetas de teclas.
 - **Mayúsculas al deslizar arriba (*Up-Flick Uppercase*):** Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante (portado y adaptado a Gboard 18.6.3 desde `jasonwu1994/Gboard-patches`, 100% local sin registro ni red, configurable en *Ajustes avanzados*).
 
-### Dictado local con Nemotron
+---
 
-En Gboard 18.5.3 o 18.6.3 para ARM64, activa **Advanced Voice Typing** al aplicar el parche y concede a PixelBoard el permiso de micrófono. En **Ajustes avanzados → Advanced Voice Typing**, pulsa **Descargar Nemotron** para instalar el modelo de español (unos 672 MB). En Android 12 o posterior, las versiones compatibles de PixelBoard y TransCrypting pueden usar el modelo descargado por cualquiera de las dos apps. La app que lo descargó conserva los archivos.
+## 🎙️ Dictado Local sin Conexión (`Local Voice Typing`)
 
-Toca el micrófono para empezar y vuelve a tocarlo para insertar la transcripción. Nemotron se carga mientras hablas y PixelBoard mantiene la conexión durante un minuto después de dictar.
+PixelBoard incluye un motor completo de dictado por voz y post-procesamiento **100% local y sin conexión** en Android (ARM64), autónomo y sin depender de apps externas:
+
+- **Ubicación y control maestro:** Disponible en **Ajustes de PixelBoard → Dictado por voz → Dictado Pulido → Local Voice Typing**. Incluye un interruptor maestro para activar o desactivar el dictado local por completo, además de una opción para preferir Nemotron incluso cuando hay internet.
+- **Reconocimiento de voz offline (Nemotron):** Motor **Nemotron Unified ASR 0.6B** (`sherpa-onnx`, ~672 MB para español) ejecutado íntegramente en el dispositivo, descargable bajo demanda desde Hugging Face con verificación SHA-256 y sin dependencia de aplicaciones externas.
+- **Formato y corrección local con IA (GGUF / `llama.cpp`):** Post-procesado 100% offline sobre el texto dictado para corregir puntuación, tildes y signos `¿ ¡`, limpiar muletillas (`eh`, `este`, `estem`) y tartamudeos, resolver autocorrecciones sobre la marcha, dar formato automático a listas y normalizar extensiones de archivo o correos hablados. Puedes elegir y descargar cualquiera de los 3 modelos cuantizados (verificados por SHA-256):
+  - `LFM2.5-350M` (~219 MB · rápido y ligero)
+  - `LFM2.5-1.2B` (~731 MB · equilibrado)
+  - `Qwen2.5-1.5B` (~1.1 GB · mayor precisión)
+- **Diccionario personal:** Submenú propio para agregar palabras personalizadas y reglas de reemplazo (`error = Palabra correcta`), con lectura opcional del diccionario personal del sistema Android/Gboard (`UserDictionary`).
+- **Apariencia de la onda:** Animación de onda responsiva a la voz en modo offline y selector de color con soporte para **Tema de Gboard** (Material You / efecto multicolor nativo de nube) o colores fijos.
+- **Administrador de almacenamiento:** Submenú dedicado para revisar el espacio usado y eliminar en cualquier momento tanto el modelo ASR como los modelos de formato descargados.
+- **Privacidad garantizada:** El audio, las transcripciones y las entradas del diccionario nunca salen del dispositivo ni se registran en `logcat`.
 
 ---
 
@@ -69,7 +80,7 @@ PixelBoard/
 ├── input/                     # 📥 AQUÍ colocas el APK o bundle .apkm original de Gboard (descargado de APKMirror)
 ├── output/                    # 📤 AQUÍ se genera tu APK final listo para instalar: output/PixelBoard.apk
 ├── patches/
-│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + mejoras v1.3.5, sin actualizador)
+│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + v1.4.2, sin actualizador)
 ├── tools/
 │   ├── patcher.jar            # 🛠️ Herramienta CLI offline para aplicar los parches
 │   └── patcher-data/          # 🔑 AQUÍ se guarda tu clave privada local (private-local.jks, ignorada por .gitignore)
@@ -155,7 +166,7 @@ keytool -genkeypair \
 > ```powershell
 > .\build.ps1
 > ```
-> El script detectará el APK de `input/`, creará tu clave privada local si aún no existe, aplicará los 5 parches offline, desinfectará menús externos, alineará y firmará el APK en `output/PixelBoard.apk`.
+> El script detectará el APK de `input/`, creará tu clave privada local si aún no existe, aplicará los 6 parches offline, desinfectará menús externos, alineará y firmará el APK en `output/PixelBoard.apk`.
 
 Si prefieres ejecutar el proceso manualmente paso a paso:
 
@@ -164,7 +175,7 @@ Si prefieres ejecutar el proceso manualmente paso a paso:
 $inputFile = (Get-ChildItem "input\*" -Include *.apk, *.apkm | Select-Object -First 1).FullName
 $ksPass = (Get-Content "tools\patcher-data\private-local.pass" -Raw).Trim()
 
-# 1. Aplicar los 5 parches sobre el APK/APKM de entrada
+# 1. Aplicar los 6 parches sobre el APK/APKM de entrada
 java -jar "tools\patcher.jar" patch `
   --patches="patches\PixelBoard.mpp" `
   --out="output\PixelBoard-unsigned.apk" `
@@ -174,6 +185,7 @@ java -jar "tools\patcher.jar" patch `
   -e "Package Rename" -Oapp_display_name="PixelBoard" `
   -e "Advanced Voice Typing" `
   -e "Simple Calculator" `
+  -e "Up-Flick Uppercase" `
   -e "Add Gboard Signature Bypass" `
   "$inputFile"
 
@@ -188,7 +200,7 @@ Move-Item -Force "output\PixelBoard-unsigned.apk" "output\PixelBoard.apk"
 INPUT_FILE=$(ls input/*.apk input/*.apkm 2>/dev/null | head -n 1)
 KS_PASS=$(cat tools/patcher-data/private-local.pass)
 
-# 1. Aplicar los parches
+# 1. Aplicar los 6 parches
 java -jar tools/patcher.jar patch \
   --patches="patches/PixelBoard.mpp" \
   --out="output/PixelBoard-unsigned.apk" \
@@ -198,6 +210,7 @@ java -jar tools/patcher.jar patch \
   -e "Package Rename" -Oapp_display_name="PixelBoard" \
   -e "Advanced Voice Typing" \
   -e "Simple Calculator" \
+  -e "Up-Flick Uppercase" \
   -e "Add Gboard Signature Bypass" \
   "$INPUT_FILE"
 
@@ -213,14 +226,16 @@ Al terminar, tu APK firmado y listo para instalar en el teléfono se encuentra e
 
 ---
 
-## ✨ Funciones Incluidas (v1.4.0)
+## ✨ Funciones Incluidas (v1.4.2)
 
-1. **Gemini "Rambler" Natural Voice Typing (`Advanced Voice Typing`)**:
-   - Dictado fluido con puntuación automática, limpieza de muletillas y botón de minimizar barra de voz restaurado.
+1. **Gemini "Rambler" + Dictado Local Offline (`Advanced Voice Typing` & `Local Voice Typing`)**:
+   - Dictado en la nube con puntuación automática o modo 100% offline autónomo (Nemotron ASR + modelos GGUF locales `LFM2.5` / `Qwen2.5`), con interruptor maestro en **Dictado Pulido**, diccionario personal, onda reactiva a la voz y gestor de almacenamiento.
 2. **Asistente de Escritura con IA (`AI Writing Tools`)**:
    - Corrección ortográfica/gramatical en un toque (*Proofread / Fix it*) y reescritura de tonos en cualquier aplicación.
-3. **Calculadora Simple en Línea (`Simple Calculator` — Nuevo en v1.4.0)**:
+3. **Calculadora Simple en Línea (`Simple Calculator`)**:
    - Calcula expresiones matemáticas (`12+34`, `(5*8)/2`, `2+3×4`) directamente en la barra de sugerencias mientras escribes; toca el resultado para reemplazar la operación o mantenlo presionado para copiarlo. Se activa en **Ajustes de PixelBoard → Advanced settings → Activar Calculadora simple**.
+4. **Mayúsculas al Deslizar Arriba (`Up-Flick Uppercase`)**:
+   - Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante de forma 100% local.
 4. **Portapapeles Mejorado (`PR #129`)**:
    - Límite ampliado de 5 a 100 recortes recientes, sincronización en primer plano para Samsung One UI / Vivo y selector de retención seguro (`1 hora`, `24 horas`, `7 días`, `30 días`).
 5. **Personalización Material 3 (`v1.3.3`)**:

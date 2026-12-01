@@ -26,13 +26,23 @@ public final class GboardAdvancedVoiceSettingsSourceTest {
 
         Assert.assertTrue(keyboardGroup.contains(
                 "new GboardAdvancedVoiceSettingsFeature(context)"));
-        Assert.assertEquals(3, count(feature,
+        Assert.assertEquals(5, count(feature,
                 "new GboardPatchesSettingsContract.ToggleRow("));
+        Assert.assertTrue(feature.contains("gboard_patches_local_dictation_enabled_title"));
         Assert.assertTrue(feature.contains("gboard_patches_nemotron_online_preference"));
         Assert.assertTrue(feature.contains("gboard_patches_local_formatter_toggle"));
-        Assert.assertEquals(1, count(feature,
+        Assert.assertEquals(2, count(feature,
                 "new GboardPatchesSettingsContract.SelectorRow("));
-        Assert.assertTrue(feature.contains("waveColorLabel(context, color), null, true, color == waveColor"));
+        Assert.assertTrue(feature.contains("gboard_patches_local_formatter_model_title"));
+        Assert.assertTrue(feature.contains("gboard_patches_nemotron_wave_color"));
+        Assert.assertEquals(2, count(feature,
+                "new GboardPatchesSettingsContract.NavigationRow("));
+        Assert.assertTrue(feature.contains("gboard_patches_local_dict_title"));
+        Assert.assertTrue(feature.contains("gboard_patches_local_models_manage_title"));
+        Assert.assertTrue(feature.contains("showWaveColorDialog("));
+        Assert.assertTrue(feature.contains("showChoiceDialog("));
+        Assert.assertTrue(feature.contains("openFeature("));
+        Assert.assertTrue(feature.contains("new GboardPatchesSettingsContract.DangerRow("));
         Assert.assertTrue(feature.contains("new ForegroundColorSpan(color.argb)"));
         Assert.assertFalse(feature.contains("GboardAdvancedVoiceSettings.readBackend("));
         Assert.assertFalse(feature.contains("showBackendDialog("));

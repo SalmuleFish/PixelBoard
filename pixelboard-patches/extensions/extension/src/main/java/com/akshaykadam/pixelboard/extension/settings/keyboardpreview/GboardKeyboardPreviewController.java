@@ -2,20 +2,24 @@ package com.akshaykadam.pixelboard.extension.settings.keyboardpreview;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -185,17 +189,67 @@ public final class GboardKeyboardPreviewController {
         container.addView(input, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle(text(R.string.gboard_patches_keyboard_preview_title))
-                .setView(container)
-                .setPositiveButton(text(R.string.gboard_patches_dialog_close), null)
-                .create();
+        boolean nightMode = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        LinearLayout card = new LinearLayout(activity);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(nightMode ? 0xFF1F2329 : 0xFFFFFFFF);
+        cardBg.setCornerRadius(dp(28));
+        card.setBackground(cardBg);
+        card.setPadding(dp(24), dp(22), dp(24), dp(16));
+
+        TextView dialogTitle = new TextView(activity);
+        dialogTitle.setText(text(R.string.gboard_patches_keyboard_preview_title));
+        dialogTitle.setTextColor(nightMode ? 0xFFE3E3E3 : 0xFF1F1F1F);
+        dialogTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        dialogTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleParams.bottomMargin = dp(8);
+        card.addView(dialogTitle, titleParams);
+        input.setTextColor(nightMode ? 0xFFE3E3E3 : 0xFF1F1F1F);
+        input.setHintTextColor(nightMode ? 0xFFB0B3B8 : 0xFF5F6368);
+        card.addView(container, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout buttonBar = new LinearLayout(activity);
+        buttonBar.setOrientation(LinearLayout.HORIZONTAL);
+        buttonBar.setGravity(Gravity.END);
+        TextView closeButton = new TextView(activity);
+        closeButton.setText(text(R.string.gboard_patches_dialog_close));
+        closeButton.setTextColor(accentColor);
+        closeButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        closeButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        closeButton.setMinimumHeight(dp(44));
+        closeButton.setGravity(Gravity.CENTER);
+        closeButton.setPadding(dp(16), dp(10), dp(16), dp(10));
+        closeButton.setClickable(true);
+        closeButton.setFocusable(true);
+        closeButton.setOnClickListener(v -> dialog.dismiss());
+        buttonBar.addView(closeButton);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barParams.topMargin = dp(12);
+        card.addView(buttonBar, barParams);
+
+        dialog.setContentView(card);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(true);
         dialog.setOnShowListener(ignored -> {
             runSafely("initialize keyboard preview dialog", () -> {
-                TextView positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                if (positiveButton != null) positiveButton.setTextColor(accentColor);
                 Window window = dialog.getWindow();
+                int dialogWidth = Math.min(
+                        dp(420),
+                        Math.round(activity.getResources().getDisplayMetrics().widthPixels * 0.90f));
                 if (window != null) {
+                    window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                    window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                    window.setDimAmount(0.45f);
+                    window.setLayout(dialogWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
                     window.setSoftInputMode(
                             WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
                                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
