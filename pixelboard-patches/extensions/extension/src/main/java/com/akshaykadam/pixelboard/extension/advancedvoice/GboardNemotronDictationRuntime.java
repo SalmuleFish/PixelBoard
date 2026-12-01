@@ -554,46 +554,28 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             return false;
         }
 
-        if (operator == null || text.isEmpty()) {
+        if (text.isEmpty()) {
+            try {
+                textField.set(span, "");
+            } catch (Throwable ignored) {
+            }
             return true;
         }
 
         try {
-            Object currentContext = readSurroundingContext(operator, surroundingText);
-            String before = readCharSequenceMethod(currentContext, "n");
-            String selected = readCharSequenceMethod(currentContext, "l");
-            String after = readCharSequenceMethod(currentContext, "m");
-            String toInsert = formatInsertionForCursor(before, selected, after, text);
-
-            Method replaceText = findMethod(operator.getClass(), "i", int.class, int.class, CharSequence.class);
-            if (replaceText == null) {
-                return false;
-            }
-            Method beginBatch = findMethod(operator.getClass(), "n");
-            Method finishComposing = findMethod(operator.getClass(), "b");
-            Method endBatch = findMethod(operator.getClass(), "u");
-
-            if (beginBatch != null) {
-                beginBatch.invoke(operator);
-            }
-            try {
-                if (finishComposing != null) {
-                    finishComposing.invoke(operator);
-                }
-                replaceText.invoke(operator, 0, 0, toInsert);
-            } finally {
-                if (endBatch != null) {
-                    endBatch.invoke(operator);
-                }
-            }
-            return true;
+            String before = readCharSequenceMethod(surroundingText, "n");
+            String selected = readCharSequenceMethod(surroundingText, "l");
+            String after = readCharSequenceMethod(surroundingText, "m");
+            String replacement = buildRamblerSpanText(before, selected, after, text);
+            textField.set(span, replacement);
+            return false;
         } catch (Throwable error) {
-            Log.w("PixelBoardNemotron", "Local span commit failed", error);
+            Log.w("PixelBoardNemotron", "Local span prepare failed", error);
             return false;
         }
     }
 
-    static String formatInsertionForCursor(String before, String selected, String after, String text) {
+    static String buildRamblerSpanText(String before, String selected, String after, String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }
@@ -618,26 +600,12 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 && !Character.isWhitespace(text.charAt(text.length() - 1))) {
             trailing = " ";
         }
-        return leading + text + trailing;
+        return safeBefore + leading + text + trailing + safeAfter;
     }
 
     private static boolean isAttachingPunctuation(char c) {
         return c == ',' || c == '.' || c == ';' || c == ':'
                 || c == '!' || c == '?' || c == ')' || c == ']' || c == '}' || c == '\u2026';
-    }
-
-    private static Object readSurroundingContext(Object operator, Object fallback) {
-        try {
-            Method getSurrounding = findMethod(operator.getClass(), "m", int.class, int.class, int.class);
-            if (getSurrounding != null) {
-                Object fresh = getSurrounding.invoke(operator, 64, 16, 0);
-                if (fresh != null) {
-                    return fresh;
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return fallback;
     }
 
     private static String readCharSequenceMethod(Object target, String name) {

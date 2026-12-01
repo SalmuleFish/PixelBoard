@@ -1,11 +1,11 @@
 <div align="center">
 
-# PixelBoard — Security & Privacy Hardened Fork (v1.4.21)
+# PixelBoard — Security & Privacy Hardened Fork (v1.4.22)
 
 **Versión auditada y endurecida en seguridad y privacidad de PixelBoard (Mod de Gboard v18.5.3 y v18.6.3 con Rambler Voice Typing, Dictado Local Offline con Nemotron + LLM, AI Writing Tools, Up-Flick Uppercase y Simple Calculator) [Sin Root].**
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.4.21--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.22--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
   <img src="https://img.shields.io/badge/Android-10%20to%2016-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android Support"/>
   <img src="https://img.shields.io/badge/Architecture-arm64--v8a-blue?style=flat-square" alt="Arch Support"/>
   <img src="https://img.shields.io/badge/Base%20App-Gboard%20v18.5.3%20%7C%20v18.6.3-orange?style=flat-square&logo=google" alt="Base Gboard"/>
@@ -80,7 +80,7 @@ PixelBoard/
 ├── input/                     # 📥 AQUÍ colocas el APK o bundle .apkm original de Gboard (descargado de APKMirror)
 ├── output/                    # 📤 AQUÍ se genera tu APK final listo para instalar: output/PixelBoard.apk
 ├── patches/
-│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + v1.4.21, sin actualizador)
+│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + v1.4.22, sin actualizador)
 ├── tools/
 │   ├── patcher.jar            # 🛠️ Herramienta CLI offline para aplicar los parches
 │   └── patcher-data/          # 🔑 AQUÍ se guarda tu clave privada local (private-local.jks, ignorada por .gitignore)
@@ -226,7 +226,7 @@ Al terminar, tu APK firmado y listo para instalar en el teléfono se encuentra e
 
 ---
 
-## ✨ Funciones Incluidas (v1.4.21)
+## ✨ Funciones Incluidas (v1.4.22)
 
 1. **Gemini "Rambler" + Dictado Local Offline (`Advanced Voice Typing` & `Local Voice Typing`)**:
    - Dictado en la nube con puntuación automática o modo 100% offline autónomo (Nemotron ASR + modelos GGUF locales `LFM2.5` / `Qwen2.5`), con interruptor maestro en **Dictado Pulido**, diccionario personal, onda reactiva a la voz y gestor de almacenamiento.
