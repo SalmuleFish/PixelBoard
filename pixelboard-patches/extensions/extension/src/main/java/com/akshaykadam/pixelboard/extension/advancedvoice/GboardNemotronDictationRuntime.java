@@ -30,12 +30,14 @@ import android.util.Log;
 import android.view.View;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Future;
 
 public final class GboardNemotronDictationRuntime implements ServiceConnection {
@@ -47,8 +49,13 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     static final int MAX_CAPTURE_SECONDS = 5 * 60;
     private static final long MAX_CAPTURE_MS = MAX_CAPTURE_SECONDS * 1000L;
     private static final long KEEP_WARM_MS = 60_000;
+    private static final long PENDING_LOCAL_TTL_MS = 10_000L;
+    private static final String DUPLICATE_GUARD_SUFFIX = "\u200B";
+    private static final Object PENDING_LOCK = new Object();
     private static volatile GboardNemotronDictationRuntime active;
     private static GboardNemotronDictationRuntime retained;
+    private static String pendingLocalText;
+    private static long pendingLocalAtMs;
     private static PorterDuffColorFilter waveFilter;
     private static int waveFilterColor;
 
@@ -231,7 +238,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 Object action = builder(actionType, builderFactory);
                 Object actionMessage = draft(action);
                 actionType.getField("b").setInt(actionMessage, 0x09);
-                actionType.getField("c").setInt(actionMessage, 2);
+                actionType.getField("c").setInt(actionMessage, 0);
                 actionType.getField("d").set(actionMessage, text);
 
                 Object span = builder(spanType, builderFactory);
@@ -245,6 +252,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 result.getClass().getMethod(latest ? "cg" : "ch", spanType).invoke(result, build(span));
                 receive.invoke(callback, build(result));
             } catch (ReflectiveOperationException | RuntimeException error) {
+                clearPendingLocalText();
                 Log.e("PixelBoardNemotron", "Rambler transcript could not be delivered", error);
                 error("OTHER");
                 return;
@@ -446,8 +454,239 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private void deliverResult(LocalDictationFormatter.Result result) {
         if (active != this) return;
         GboardAdvancedVoiceSettings.setLastDictationSource(context, result.source);
+        setPendingLocalText(result.text);
         callbacks.result(result.text);
         finish(true);
+    }
+
+    private static void setPendingLocalText(String text) {
+        synchronized (PENDING_LOCK) {
+            pendingLocalText = text;
+            pendingLocalAtMs = text == null ? 0L : SystemClock.elapsedRealtime();
+        }
+    }
+
+    private static void clearPendingLocalText() {
+        synchronized (PENDING_LOCK) {
+            pendingLocalText = null;
+            pendingLocalAtMs = 0L;
+        }
+    }
+
+    public static boolean prepareLocalVoiceText(Object voiceTextProto) {
+        if (voiceTextProto == null) {
+            return false;
+        }
+        try {
+            Field spansField = findField(voiceTextProto.getClass(), "b");
+            if (spansField == null) {
+                return false;
+            }
+            Object spansObj = spansField.get(voiceTextProto);
+            if (!(spansObj instanceof List<?> spans) || spans.size() != 1) {
+                return false;
+            }
+            Object span = spans.get(0);
+            if (span == null) {
+                return false;
+            }
+            Field textField = findField(span.getClass(), "c");
+            if (textField == null) {
+                return false;
+            }
+            Object value = textField.get(span);
+            if (!(value instanceof String spanText)) {
+                return false;
+            }
+            synchronized (PENDING_LOCK) {
+                if (pendingLocalText == null) {
+                    return false;
+                }
+                if (SystemClock.elapsedRealtime() - pendingLocalAtMs > PENDING_LOCAL_TTL_MS) {
+                    pendingLocalText = null;
+                    pendingLocalAtMs = 0L;
+                    return false;
+                }
+                if (!spanText.equals(pendingLocalText)) {
+                    return false;
+                }
+                textField.set(span, pendingLocalText + DUPLICATE_GUARD_SUFFIX);
+                return true;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean tryCommitLocalSpan(Object operator, Object surroundingText, Object span) {
+        if (span == null) {
+            return false;
+        }
+        Field textField = findField(span.getClass(), "c");
+        if (textField == null) {
+            return false;
+        }
+        String text;
+        try {
+            Object raw = textField.get(span);
+            if (!(raw instanceof String spanText)) {
+                return false;
+            }
+            synchronized (PENDING_LOCK) {
+                if (pendingLocalText == null) {
+                    return false;
+                }
+                if (SystemClock.elapsedRealtime() - pendingLocalAtMs > PENDING_LOCAL_TTL_MS) {
+                    pendingLocalText = null;
+                    pendingLocalAtMs = 0L;
+                    return false;
+                }
+                if (!pendingLocalText.equals(spanText)
+                        && !(pendingLocalText + DUPLICATE_GUARD_SUFFIX).equals(spanText)) {
+                    return false;
+                }
+                text = pendingLocalText;
+                pendingLocalText = null;
+                pendingLocalAtMs = 0L;
+            }
+            textField.set(span, text);
+        } catch (Throwable ignored) {
+            return false;
+        }
+
+        if (operator == null || text.isEmpty()) {
+            return true;
+        }
+
+        try {
+            Object currentContext = readSurroundingContext(operator, surroundingText);
+            String before = readCharSequenceMethod(currentContext, "n");
+            String selected = readCharSequenceMethod(currentContext, "l");
+            String after = readCharSequenceMethod(currentContext, "m");
+            String toInsert = formatInsertionForCursor(before, selected, after, text);
+
+            Method replaceText = findMethod(operator.getClass(), "i", int.class, int.class, CharSequence.class);
+            if (replaceText == null) {
+                return false;
+            }
+            Method beginBatch = findMethod(operator.getClass(), "n");
+            Method finishComposing = findMethod(operator.getClass(), "b");
+            Method endBatch = findMethod(operator.getClass(), "u");
+
+            if (beginBatch != null) {
+                beginBatch.invoke(operator);
+            }
+            try {
+                if (finishComposing != null) {
+                    finishComposing.invoke(operator);
+                }
+                replaceText.invoke(operator, 0, 0, toInsert);
+            } finally {
+                if (endBatch != null) {
+                    endBatch.invoke(operator);
+                }
+            }
+            return true;
+        } catch (Throwable error) {
+            Log.w("PixelBoardNemotron", "Local span commit failed", error);
+            return false;
+        }
+    }
+
+    static String formatInsertionForCursor(String before, String selected, String after, String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String safeBefore = before == null ? "" : before;
+        String safeAfter = after == null ? "" : after;
+        String leading = "";
+        if (!safeBefore.isEmpty() && !Character.isWhitespace(safeBefore.charAt(safeBefore.length() - 1))) {
+            char first = text.charAt(0);
+            if (first == '\n' || isAttachingPunctuation(first)) {
+                leading = "";
+            } else if (text.startsWith("- ")) {
+                leading = "\n";
+            } else {
+                leading = " ";
+            }
+        }
+        String trailing = "";
+        if (!safeAfter.isEmpty()
+                && !Character.isWhitespace(safeAfter.charAt(0))
+                && safeAfter.charAt(0) != '\u200B'
+                && !isAttachingPunctuation(safeAfter.charAt(0))
+                && !Character.isWhitespace(text.charAt(text.length() - 1))) {
+            trailing = " ";
+        }
+        return leading + text + trailing;
+    }
+
+    private static boolean isAttachingPunctuation(char c) {
+        return c == ',' || c == '.' || c == ';' || c == ':'
+                || c == '!' || c == '?' || c == ')' || c == ']' || c == '}' || c == '\u2026';
+    }
+
+    private static Object readSurroundingContext(Object operator, Object fallback) {
+        try {
+            Method getSurrounding = findMethod(operator.getClass(), "m", int.class, int.class, int.class);
+            if (getSurrounding != null) {
+                Object fresh = getSurrounding.invoke(operator, 64, 16, 0);
+                if (fresh != null) {
+                    return fresh;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static String readCharSequenceMethod(Object target, String name) {
+        if (target == null) {
+            return "";
+        }
+        try {
+            Method method = findMethod(target.getClass(), name);
+            if (method != null) {
+                Object value = method.invoke(target);
+                return value == null ? "" : value.toString();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private static Field findField(Class<?> clazz, String name) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                Field field = current.getDeclaredField(name);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Method findMethod(Class<?> clazz, String name, Class<?>... parameterTypes) {
+        try {
+            Method publicMethod = clazz.getMethod(name, parameterTypes);
+            publicMethod.setAccessible(true);
+            return publicMethod;
+        } catch (NoSuchMethodException ignored) {
+        }
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                Method method = current.getDeclaredMethod(name, parameterTypes);
+                method.setAccessible(true);
+                return method;
+            } catch (NoSuchMethodException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private void onError(int error) {

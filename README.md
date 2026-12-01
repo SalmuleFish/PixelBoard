@@ -1,11 +1,11 @@
 <div align="center">
 
-# PixelBoard — Security & Privacy Hardened Fork (v1.4.2)
+# PixelBoard — Security & Privacy Hardened Fork (v1.4.21)
 
 **Versión auditada y endurecida en seguridad y privacidad de PixelBoard (Mod de Gboard v18.5.3 y v18.6.3 con Rambler Voice Typing, Dictado Local Offline con Nemotron + LLM, AI Writing Tools, Up-Flick Uppercase y Simple Calculator) [Sin Root].**
 
 <p>
-  <img src="https://img.shields.io/badge/Version-v1.4.2--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
+  <img src="https://img.shields.io/badge/Version-v1.4.21--hardened-2E7D32?style=flat-square&logo=shield&logoColor=white" alt="Hardened Release"/>
   <img src="https://img.shields.io/badge/Android-10%20to%2016-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android Support"/>
   <img src="https://img.shields.io/badge/Architecture-arm64--v8a-blue?style=flat-square" alt="Arch Support"/>
   <img src="https://img.shields.io/badge/Base%20App-Gboard%20v18.5.3%20%7C%20v18.6.3-orange?style=flat-square&logo=google" alt="Base Gboard"/>
@@ -80,7 +80,7 @@ PixelBoard/
 ├── input/                     # 📥 AQUÍ colocas el APK o bundle .apkm original de Gboard (descargado de APKMirror)
 ├── output/                    # 📤 AQUÍ se genera tu APK final listo para instalar: output/PixelBoard.apk
 ├── patches/
-│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + v1.4.2, sin actualizador)
+│   └── PixelBoard.mpp         # 📦 Paquete de parches compilado (endurecido + v1.4.21, sin actualizador)
 ├── tools/
 │   ├── patcher.jar            # 🛠️ Herramienta CLI offline para aplicar los parches
 │   └── patcher-data/          # 🔑 AQUÍ se guarda tu clave privada local (private-local.jks, ignorada por .gitignore)
@@ -226,7 +226,7 @@ Al terminar, tu APK firmado y listo para instalar en el teléfono se encuentra e
 
 ---
 
-## ✨ Funciones Incluidas (v1.4.2)
+## ✨ Funciones Incluidas (v1.4.21)
 
 1. **Gemini "Rambler" + Dictado Local Offline (`Advanced Voice Typing` & `Local Voice Typing`)**:
    - Dictado en la nube con puntuación automática o modo 100% offline autónomo (Nemotron ASR + modelos GGUF locales `LFM2.5` / `Qwen2.5`), con interruptor maestro en **Dictado Pulido**, diccionario personal, onda reactiva a la voz y gestor de almacenamiento.
@@ -236,11 +236,11 @@ Al terminar, tu APK firmado y listo para instalar en el teléfono se encuentra e
    - Calcula expresiones matemáticas (`12+34`, `(5*8)/2`, `2+3×4`) directamente en la barra de sugerencias mientras escribes; toca el resultado para reemplazar la operación o mantenlo presionado para copiarlo. Se activa en **Ajustes de PixelBoard → Advanced settings → Activar Calculadora simple**.
 4. **Mayúsculas al Deslizar Arriba (`Up-Flick Uppercase`)**:
    - Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante de forma 100% local.
-4. **Portapapeles Mejorado (`PR #129`)**:
+5. **Portapapeles Mejorado (`PR #129`)**:
    - Límite ampliado de 5 a 100 recortes recientes, sincronización en primer plano para Samsung One UI / Vivo y selector de retención seguro (`1 hora`, `24 horas`, `7 días`, `30 días`).
-5. **Personalización Material 3 (`v1.3.3`)**:
+6. **Personalización Material 3 (`v1.3.3`)**:
    - Teclas redondeadas (Belka UI), fuente **Google Sans Flex**, controles de **Deshacer/Rehacer (Undo)** en la barra de sugerencias y barra rápida de emojis frecuentes / Magic Emoji.
-6. **Instalación en Paralelo (`Package Rename` + `Signature Bypass`)**:
+7. **Instalación en Paralelo (`Package Rename` + `Signature Bypass`)**:
    - Se instala bajo el paquete `com.akshaykadam.pixelboard` para convivir sin conflictos junto al Gboard de fábrica sin requerir Root.
 
 ---
@@ -248,5 +248,6 @@ Al terminar, tu APK firmado y listo para instalar en el teléfono se encuentra e
 ## 📜 Créditos y Licencia
 
 - **Proyecto original PixelBoard:** [Akshay Kadam (@Akshayykadam)](https://github.com/Akshayykadam/PixelBoard)
+- **Integración de dictado local offline (Nemotron / Rambler local):** [Emmanuel Hernandez (@emmanuelh-dev)](https://github.com/emmanuelh-dev)
 - **Framework base de parches de Gboard:** JasonWu y las comunidades de código abierto de ReVanced / Morphe.
 - Distribuido bajo la licencia **GNU General Public License v3.0 (GPLv3)**. Consulta el archivo [LICENSE](LICENSE) para más detalles.

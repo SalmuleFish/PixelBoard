@@ -11,6 +11,8 @@ import android.content.Context;
 import android.os.Bundle;
 import android.util.Log;
 
+import com.akshaykadam.pixelboard.extension.advancedvoice.GboardNemotronDictationRuntime;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -136,6 +138,9 @@ public final class GboardRamblerDictationRuntime {
      */
     public static void filterVoiceText(Object extension, Object voiceTextProto) {
         if (voiceTextProto == null) {
+            return;
+        }
+        if (GboardNemotronDictationRuntime.prepareLocalVoiceText(voiceTextProto)) {
             return;
         }
         try {

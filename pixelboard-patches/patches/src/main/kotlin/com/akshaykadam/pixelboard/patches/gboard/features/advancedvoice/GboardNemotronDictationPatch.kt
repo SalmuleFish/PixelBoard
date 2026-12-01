@@ -29,16 +29,20 @@ private data class DictationTarget(
     val settings: String,
     val recognizer: String,
     val recognizerType: String,
+    val extensionClass: String,
+    val spanType: String,
     val wave: GboardMethodTarget,
 )
 
 private val dictationTargets = listOf(
     DictationTarget(
         "Lkki;", "Lkkj;", "Lkmy;", "Lkms;", "Lkmr;",
+        "Lffh;", "Laakw;",
         GboardMethodTarget("Lfig;", "f", listOf("I", "Lfhy;", "Landroid/view/View;"), "V"),
     ),
     DictationTarget(
         "Lkqh;", "Lkqi;", "Lkti;", "Lktc;", "Lktb;",
+        "Lfhv;", "Laary;",
         GboardMethodTarget("Lfkt;", "f", listOf("I", "Lfkl;", "Landroid/view/View;"), "V"),
     ),
 )
@@ -50,7 +54,7 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
 
     execute {
         val context = "Landroid/content/Context;"
-        for ((facilitator, factory, settings, recognizer, type, wave) in dictationTargets) {
+        for ((facilitator, factory, settings, recognizer, type, extensionClass, spanType, wave) in dictationTargets) {
             val create = GboardMethodTarget(facilitator, "c", listOf(settings), recognizer)
                 .resolveOrNull(this) ?: continue
             val resolveType = GboardMethodTarget(factory, "a", listOf(context, settings), type)
@@ -88,6 +92,22 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
             wave.resolve(this).addInstructionsWithLabels(
                 0,
                 RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TINT_WAVE, "p2, p1"),
+            )
+            val commitMethod = mutableClassDefByOrNull(extensionClass)?.methods?.firstOrNull { method ->
+                method.returnType == "V" &&
+                    method.parameterTypes.size == 3 &&
+                    method.parameterTypes[2].toString() == spanType &&
+                    method.implementation != null
+            }
+            commitMethod?.addInstructionsWithLabels(
+                0,
+                """
+                    ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TRY_COMMIT_LOCAL_SPAN, "p1 .. p3")}
+                    move-result v0
+                    if-eqz v0, :stock
+                    return-void
+                """.trimIndent(),
+                ExternalLabel("stock", checkNotNull(commitMethod.implementation).instructions.first()),
             )
             break
         }

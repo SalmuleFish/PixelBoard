@@ -12,6 +12,7 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     NEMOTRON_CREATE_RECOGNIZER("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->createRecognizer(Landroid/content/Context;Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;"),
     NEMOTRON_SHOULD_USE("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->shouldUseNemotron(Landroid/content/Context;)Z"),
     NEMOTRON_TINT_WAVE("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->tintRamblerWave(Landroid/view/View;Ljava/lang/Object;)V"),
+    NEMOTRON_TRY_COMMIT_LOCAL_SPAN("Lcom/akshaykadam/pixelboard/extension/advancedvoice/GboardNemotronDictationRuntime;->tryCommitLocalSpan(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Z"),
     RAMBLER_RUNTIME_ENTER_DEFAULT_SELECTION_SUPPRESSION("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->enterDefaultSelectionSuppression()V"),
     RAMBLER_RUNTIME_ENTER_VOICE_SETTINGS_SCOPE("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->enterVoiceSettingsScope()V"),
     RAMBLER_RUNTIME_EXIT_DEFAULT_SELECTION_SUPPRESSION("Lcom/akshaykadam/pixelboard/extension/rambler/GboardRambler1803OfficialSelectionRuntime;->exitDefaultSelectionSuppression()V"),
