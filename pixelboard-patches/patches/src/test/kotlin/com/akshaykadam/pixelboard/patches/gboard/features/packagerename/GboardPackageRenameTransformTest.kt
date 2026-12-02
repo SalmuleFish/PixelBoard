@@ -572,12 +572,16 @@ class GboardPackageRenameTransformTest {
     }
 
     @Test
-    fun `settings cleanup removes exact promotional keys and preserves unknown headers`() {
+    fun `settings cleanup removes hidden keys and preserves unknown headers`() {
         val settings = loadSettingsDocuments()
         val headerTag = "com.google.android.libraries.inputmethod.settings.widget.HeaderPreference"
-        val keys = listOf(
+        val hiddenKeys = listOf(
             "settings_header_rate_us",
             "@string/feedback_alias",
+            "settings_header_privacy",
+            "@string/about_key",
+        )
+        val preservedKeys = listOf(
             "corporate_settings",
             "feedback_preferences",
             "@string/unresolved",
@@ -587,7 +591,7 @@ class GboardPackageRenameTransformTest {
             val category = elements(document, "androidx.preference.PreferenceCategory").lastOrNull()
                 ?: document.documentElement
             // These entries follow About and deliberately have no fragment attribute.
-            keys.forEach { key ->
+            (hiddenKeys + preservedKeys).forEach { key ->
                 val entry = document.createElement(headerTag)
                 entry.setAttributeNS(ANDROID_NS, "android:key", key)
                 entry.setAttributeNS(ANDROID_NS, "android:title", "@string/string_0x7f140bd7")
@@ -597,6 +601,7 @@ class GboardPackageRenameTransformTest {
         val stringValues = mapOf(
             "feedback_alias" to "@string/feedback_key",
             "feedback_key" to "settings_header_help_and_feedback",
+            "about_key" to "settings_header_about",
             "cycle_a" to "@string/cycle_b",
             "cycle_b" to "@string/cycle_a",
         )
@@ -605,9 +610,8 @@ class GboardPackageRenameTransformTest {
 
         settings.forEach { document ->
             val remainingKeys = elements(document, headerTag).map { androidAttribute(it, "key") }
-            assertFalse(remainingKeys.contains(keys[0]))
-            assertFalse(remainingKeys.contains(keys[1]))
-            keys.drop(2).forEach { key -> assertTrue("Missing non-promotional header $key", remainingKeys.contains(key)) }
+            hiddenKeys.forEach { key -> assertFalse("Visible hidden header $key", remainingKeys.contains(key)) }
+            preservedKeys.forEach { key -> assertTrue("Missing header $key", remainingKeys.contains(key)) }
         }
     }
 
@@ -676,7 +680,7 @@ class GboardPackageRenameTransformTest {
             val matchingIntents = elements(document, "intent").filter { intent ->
                 androidAttribute(intent, "targetClass") == SETTINGS_ACTIVITY_CLASS
             }
-            assertEquals(2, matchingIntents.size)
+            assertEquals(listOf("android.intent.action.MAIN"), matchingIntents.map { androidAttribute(it, "action") })
             matchingIntents.forEach { intent ->
                 assertEquals(FINAL_PACKAGE, androidAttribute(intent, "targetPackage"))
             }

@@ -36,9 +36,9 @@ Un teclado móvil es uno de los componentes más críticos de privacidad en Andr
 
 ---
 
-## ✨ Novedades sincronizadas con Upstream (v1.3.7)
+## ✨ Novedades sincronizadas con Upstream (hasta `8817395`)
 
-Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) (`v1.3.7`) para **Gboard 18.6.3**:
+Además del endurecimiento de seguridad y privacidad, este fork incluye las últimas mejoras de [Akshayykadam/PixelBoard](https://github.com/Akshayykadam/PixelBoard) para **Gboard 18.6.3** (y soporte base de parches para **18.6.10**):
 
 - **Ciclo de mayúsculas en texto seleccionado (*Shift / Enter Caps*):** Al pulsar Shift / Bloq Mayús con texto seleccionado, alterna limpiamente entre `minúsculas` → `Tipo Título` → `MAYÚSCULAS` sin importar la configuración de auto-capitalización (`GboardKeyboardSelectionCapsPatch`).
 - **Bloqueo de pop-ups al pulsar teclas cuando está desactivado:** Evita que aparezcan pop-ups de pulsación normal (como la `'I'` mayúscula) cuando la opción *Ventana emergente al pulsar una tecla* está desactivada, conservando acentos y números al mantener presionado (`GboardKeyboardPopupGuardPatch`).
@@ -53,6 +53,11 @@ Además del endurecimiento de seguridad y privacidad, este fork incluye las últ
 - **Ciclo de idiomas sin duplicados, diccionario personal y autocorrección:** Salta entradas multilingües duplicadas al cambiar de idioma con la tecla 🌐 (`GboardLanguageCycleDedupePatch`), protege sugerencias del diccionario personal y mejora la consistencia de autocorrección y flags de Writing Tools.
 - **Seguridad de carga y estabilidad en Ajustes:** Verificación de disponibilidad del *split* nativo en 18.6.3 (*readiness gate*) antes de activar Advanced Voice y limpieza del parche de etiquetas de teclas.
 - **Mayúsculas al deslizar arriba (*Up-Flick Uppercase*):** Desliza hacia arriba sobre cualquier letra en teclados latinos (`a` ↔ `A`) para alternar mayúscula/minúscula al instante (portado y adaptado a Gboard 18.6.3 desde `jasonwu1994/Gboard-patches`, 100% local sin registro ni red, configurable en *Ajustes avanzados*).
+- **Capturas de pantalla instantáneas en el portapapeles:** Detecta de forma local capturas recién publicadas en las carpetas de capturas del sistema para mostrarlas al instante en el portapapeles sin importar fotos antiguas de la galería (`GboardScreenshotClipboardRuntime`).
+- **Recortes largos sin bloqueos en el portapapeles:** Permite guardar hasta `250,000` caracteres por entrada en el portapapeles manteniendo la vista previa de tarjeta acotada a `1,024` caracteres para evitar cuelgues de interfaz (`GboardClipboardTextLimitPatch`).
+- **Búsqueda de emojis offline de respaldo y protección de palabras:** Extrae localmente el diccionario de búsqueda de emojis integrado cuando falta el del idioma activo (`GboardEmojiSearchFallbackPatch`) y preserva los manejadores táctiles de la barra de sugerencias al enseñar palabras nuevas (`onCandidateSelected`).
+- **Restauración de flags base de Phenotype sin telemetría:** Restaura localmente valores funcionales base cuando GMS Phenotype no sincroniza al cambiar el nombre de paquete, respetando siempre las anulaciones de privacidad y funciones propias del fork (`GboardPhenotypeBaselinePatch`).
+- **Correcciones en dictado Rambler y ventana emergente de teclas:** Refuerza la escritura en alfabeto nativo índico en S3, oculta entradas redundantes de *Privacidad* y *Acerca de* en ajustes de Gboard y consulta directamente la preferencia de pop-ups para evitar estados en caché obsoletos (`readCurrentPopupPreference`).
 
 ---
 

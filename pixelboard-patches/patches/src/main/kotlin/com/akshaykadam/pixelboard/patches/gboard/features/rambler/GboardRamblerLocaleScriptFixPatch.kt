@@ -7,9 +7,12 @@
  */
 package com.akshaykadam.pixelboard.patches.gboard.features.rambler
 
+import com.akshaykadam.pixelboard.patches.gboard.shared.GboardMethodTarget
+import com.akshaykadam.pixelboard.patches.gboard.shared.findMutableMethodOrNull
 import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesExtensionCarrierPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.indexOfFirstMoveResultAfter
 import com.akshaykadam.pixelboard.patches.gboard.shared.invokeRegisters
+import com.akshaykadam.pixelboard.patches.gboard.shared.isFieldReference
 import com.akshaykadam.pixelboard.patches.gboard.shared.isMethodReference
 import com.akshaykadam.pixelboard.patches.gboard.shared.isOpcode
 import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeAbiCatalog
@@ -21,6 +24,7 @@ import com.akshaykadam.pixelboard.patches.shared.MutableMethod
 import com.akshaykadam.pixelboard.patches.shared.addInstructions
 import com.akshaykadam.pixelboard.patches.shared.addInstructionsWithLabels
 import com.akshaykadam.pixelboard.patches.shared.bytecodePatch
+import com.akshaykadam.pixelboard.patches.shared.replaceInstruction
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
@@ -29,6 +33,15 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+
+private val s3RequestMutatorTarget = GboardMethodTarget(
+    classType = "Lknv;",
+    name = "a",
+    parameterTypes = listOf("Laaeg;"),
+    returnType = "V",
+)
+
+private val s3RequestMutatorTarget18610 = GboardMethodTarget("Loaw;", "a", listOf("Ladrd;"), "V")
 
 internal val gboardRamblerLocaleScriptFixPatch = bytecodePatch(
     description = "Ensure Indic transliteration keyboards (e.g. Marathi mr-Latn-IN) output native script instead of Romanized text during Rambler voice dictation.",
@@ -39,7 +52,48 @@ internal val gboardRamblerLocaleScriptFixPatch = bytecodePatch(
     execute {
         findVoiceImeSessionParamsMethod()?.patchVoiceImeSessionParams(this)
         findJetsonLiteHinglishRuleMethods().forEach { it.patchHinglishOverrideRule() }
+        findMutableMethodOrNull(s3RequestMutatorTarget)?.patchS3PrimaryLanguage(
+            "Lkmy;", "Lrzf;", "Lzxh;->h(Lrzf;)Laalx;",
+        )
+        findMutableMethodOrNull(s3RequestMutatorTarget18610)?.patchS3PrimaryLanguage(
+            "Loaa;", "Lvma;", "Ladfo;->h(Lvma;)Ladyu;",
+        )
     }
+}
+
+private fun MutableMethod.patchS3PrimaryLanguage(
+    sessionType: String,
+    languageType: String,
+    serializeLocale: String,
+) {
+    val instructions = implementation?.instructions ?: return
+    val call = RuntimeCallId.RAMBLER_VOICE_SCRIPT_QUALIFY_S3_PRIMARY
+    if (instructions.any { it.isMethodReference(RuntimeAbiCatalog.abi(call).reference) }) return
+
+    val primaryIndex = instructions.indexOfFirst { it.isFieldReference("$sessionType->b:$languageType") }
+    val primary = instructions.getOrNull(primaryIndex) as? TwoRegisterInstruction ?: return
+    val encodeIndex = (primaryIndex + 1 until instructions.size).firstOrNull {
+        instructions[it].isMethodReference(serializeLocale)
+    } ?: return
+    val tagRegister = instructions[encodeIndex].invokeRegisters(serializeLocale)?.singleOrNull() ?: return
+    val result = instructions.getOrNull(encodeIndex + 1) as? OneRegisterInstruction ?: return
+    if (!result.isOpcode("MOVE_RESULT_OBJECT") || result.registerA > 15 ||
+        primary.registerB > 15 || tagRegister != primary.registerA || result.registerA == tagRegister
+    ) return
+
+    // Replace the existing branch target so every primary-locale path reaches the hook.
+    val tag = "v$tagRegister"
+    val temporary = "v${result.registerA}"
+    replaceInstruction(encodeIndex, "iget-boolean $temporary, v${primary.registerB}, $sessionType->n:Z")
+    addInstructions(
+        encodeIndex + 1,
+        """
+            ${RuntimeCallEmitter.invoke(call, "$tag, $temporary")}
+            move-result-object $tag
+            check-cast $tag, $languageType
+            invoke-static {$tag}, $serializeLocale
+        """.trimIndent(),
+    )
 }
 
 private fun BytecodePatchContext.findVoiceImeSessionParamsMethod(): MutableMethod? {

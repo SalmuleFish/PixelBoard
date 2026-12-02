@@ -10,15 +10,17 @@ package com.akshaykadam.pixelboard.patches.gboard.shared
 import com.akshaykadam.pixelboard.patches.shared.ResourcePatchContext
 import com.akshaykadam.pixelboard.patches.shared.resourcePatch
 import com.akshaykadam.pixelboard.patches.shared.Constants.COMPATIBILITY_GBOARD
+import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_18610_RELEASE
 import org.w3c.dom.Attr
 import org.w3c.dom.Document
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 
 import com.akshaykadam.pixelboard.patches.gboard.features.emoji.gboardCandidateEmojiVibrancyPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.emoji.gboardEmojiSearchFallbackPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardSyncPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardHistorySliderPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardRecentLimitPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardTextLimitPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.addPinTips
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardRetentionTextPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardDefaultRetentionPatch
@@ -33,6 +35,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboar
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardPopupGuardPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.launchericon.gboardLauncherIconVisibilityPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.language.gboardLanguageCycleDedupePatch
+import com.akshaykadam.pixelboard.patches.gboard.features.phenotype.gboardPhenotypeBaselinePatch
 
 internal val gboardPatchesSettingsPatch = resourcePatch(
     description = "Add Patches entry to the bottom of Gboard settings."
@@ -42,9 +45,11 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
     dependsOn(
         gboardPatchesExtensionCarrierPatch,
         gboardCandidateEmojiVibrancyPatch,
+        gboardEmojiSearchFallbackPatch,
         gboardClipboardSyncPatch,
         gboardClipboardHistorySliderPatch,
         gboardClipboardRecentLimitPatch,
+        gboardClipboardTextLimitPatch,
         gboardClipboardRetentionTextPatch,
         gboardClipboardDefaultRetentionPatch,
         gboardSpellCheckerChipsPatch,
@@ -58,6 +63,7 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardKeyboardPopupGuardPatch,
         gboardLauncherIconVisibilityPatch,
         gboardLanguageCycleDedupePatch,
+        gboardPhenotypeBaselinePatch,
     )
 
     finalize {
@@ -83,21 +89,6 @@ private fun applyPatchesSettingsPatch() = with(context) {
 </vector>
 """
         )
-        val updatesIconFile = get("res/drawable/ic_pixelboard_updates.xml", false)
-        updatesIconFile.parentFile?.mkdirs()
-        updatesIconFile.writeText(
-            """<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24"
-    android:tint="?android:attr/colorControlNormal">
-    <path
-        android:fillColor="@android:color/white"
-        android:pathData="M17,1.01L7,1c-1.1,0 -2,0.9 -2,2v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3c0,-1.1 -0.9,-1.99 -2,-1.99zM17,19H7V5h10v14zm-1,-6h-3V8h-2v5H8l4,4 4,-4z" />
-</vector>
-"""
-        )
     } catch (_: Throwable) {
     }
 
@@ -117,8 +108,8 @@ private fun applyPatchesSettingsPatch() = with(context) {
         }
     }
     applySpellCheckerXmlOverride()
-    applyEmojiSuggestionXmlOverride()
-    applyClipboardXmlOverride()
+    applyEmojiSuggestionXmlOverride(settingsStringValues)
+    applyClipboardXmlOverride(settingsStringValues)
     applyPixelboardStringsOverride()
 }
 
@@ -197,15 +188,10 @@ internal fun applyGboardPatchesSettings(
         }
         val iconValue = iconOverride ?: rateUsPreference?.androidAttribute("icon")
 
-        // Resource IDs move between Gboard versions. Resolve their current values
-        // instead of treating an older Help/Rate resource ID as a stable identity.
+        // Resolve the preference keys because resource IDs move between Gboard versions.
         candidateEntries.forEach { entry ->
-            val tag = entry.tagName
             val key = resolveGboardSettingsKey(entry.androidAttribute("key"), stringValues)
-            val isRateGboard = tag == RATE_US_PREFERENCE_TAG ||
-                key == "settings_header_rate_us"
-            val isHelpFeedback = key == "settings_header_help_and_feedback"
-            if (isRateGboard || isHelpFeedback) {
+            if (entry.tagName == RATE_US_PREFERENCE_TAG || key in HIDDEN_SETTINGS_KEYS) {
                 entry.parentNode?.removeChild(entry)
             }
         }
@@ -317,7 +303,8 @@ internal fun applySpellCheckerXmlOverride() = with(context) {
             // If it is a string literal (or missing), ensure it points to @string/string_0x7f140d61.
             // If it is already a resource reference, keep it so TypedArray.getResourceId() succeeds.
             if (currentLabel == null || !currentLabel.startsWith("@string/")) {
-                root.setAndroidAttribute("label", "@string/string_0x7f140d61")
+                val labelId = if (packageMetadata.versionName == GBOARD_18610_RELEASE) "d56" else "d61"
+                root.setAndroidAttribute("label", "@string/string_0x7f140$labelId")
             }
         }
     } catch (_: Throwable) {
@@ -325,32 +312,17 @@ internal fun applySpellCheckerXmlOverride() = with(context) {
 }
 
 context(context: ResourcePatchContext)
-internal fun applyEmojiSuggestionXmlOverride() = with(context) {
+internal fun applyEmojiSuggestionXmlOverride(stringValues: Map<String, String>) = with(context) {
     try {
         document("res/xml/setting_expression.xml").use { doc ->
             val switches = doc.getElementsByTagName("SwitchPreferenceCompat")
             for (i in 0 until switches.length) {
                 val element = switches.item(i) as? Element ?: continue
-                val key = element.androidAttribute("key")
-                if (key == "@string/string_0x7f14093e" || key == "pref_key_enable_emoji_suggestion" ||
-                    key == "@string/string_0x7f140946" || key == "enable_fast_access_bar" ||
-                    key == "@string/string_0x7f140940" || key == "enable_emojify"
-                ) {
-                    element.setAndroidAttribute("defaultValue", "true")
-                    if (key == "@string/string_0x7f140946" || key == "enable_fast_access_bar" ||
-                        key == "@string/string_0x7f140940" || key == "enable_emojify"
-                    ) {
-                        val children = element.childNodes
-                        val toRemove = mutableListOf<Node>()
-                        for (j in 0 until children.length) {
-                            val child = children.item(j)
-                            if (child is Element && child.tagName == "extra") {
-                                toRemove.add(child)
-                            }
-                        }
-                        for (child in toRemove) {
-                            element.removeChild(child)
-                        }
+                when (resolveGboardSettingsKey(element.androidAttribute("key"), stringValues)) {
+                    "pref_key_enable_emoji_suggestion" -> element.setAndroidAttribute("defaultValue", "true")
+                    "enable_fast_access_bar", "enable_emojify" -> {
+                        element.setAndroidAttribute("defaultValue", "true")
+                        element.childElements("extra").toList().forEach { element.removeChild(it) }
                     }
                 }
             }
@@ -360,16 +332,14 @@ internal fun applyEmojiSuggestionXmlOverride() = with(context) {
 }
 
 context(context: ResourcePatchContext)
-internal fun applyClipboardXmlOverride() = with(context) {
+internal fun applyClipboardXmlOverride(stringValues: Map<String, String>) = with(context) {
     try {
         document("res/xml/setting_clipboard.xml").use { doc ->
             val switches = doc.getElementsByTagName("SwitchPreferenceCompat")
             for (i in 0 until switches.length) {
                 val element = switches.item(i) as? Element ?: continue
-                val key = element.androidAttribute("key")
-                if (key == "@string/string_0x7f140963" || key == "enable_screenshot_in_clipboard" ||
-                    key == "@string/string_0x7f140945" || key == "pref_key_enable_clipboard"
-                ) {
+                val key = resolveGboardSettingsKey(element.androidAttribute("key"), stringValues)
+                if (key == "enable_screenshot_in_clipboard" || key == "pref_key_enable_clipboard") {
                     element.setAndroidAttribute("defaultValue", "true")
                 }
             }
@@ -391,15 +361,16 @@ internal fun applyPixelboardStringsOverride() = with(context) {
         .filter { it.isFile && it.name == "strings.xml" }
         .toList()
 
-    val spellCheckerStringNames = setOf("string_0x7f140d61", "string_0x7f140d5e")
-    val spellCheckerSettingsStringNames = setOf("string_0x7f140d6b", "string_0x7f140d68")
-    val settingsStringNames = setOf("string_0x7f140c9a")
+    val is18610 = packageMetadata.versionName == GBOARD_18610_RELEASE
+    val spellCheckerStringNames = if (is18610) setOf("string_0x7f140d56") else setOf("string_0x7f140d61", "string_0x7f140d5e")
+    val spellCheckerSettingsStringNames = if (is18610) setOf("string_0x7f140d60") else setOf("string_0x7f140d6b", "string_0x7f140d68")
+    val settingsStringNames = setOf(if (is18610) "string_0x7f140c92" else "string_0x7f140c9a")
 
     for (file in stringFiles) {
         var text = file.readText()
         var modified = false
 
-        val withPinTips = addPinTips(text, file.parentFile.name)
+        val withPinTips = addPinTips(text, file.parentFile.name, is18610)
         if (withPinTips != text) {
             text = withPinTips
             modified = true
@@ -458,17 +429,6 @@ internal fun applyPixelboardStringsOverride() = with(context) {
             if (endResourcesIndex >= 0) {
                 text = text.substring(0, endResourcesIndex) +
                     "    <string name=\"pixelboard_patches_settings_title\">$localizedTitle</string>\n" +
-                    text.substring(endResourcesIndex)
-                modified = true
-            }
-        }
-
-        val localizedUpdatesTitle = UPDATES_TITLE_TRANSLATIONS[lang] ?: "PixelBoard updates"
-        if (!text.contains("name=\"pixelboard_patches_updates_title\"")) {
-            val endResourcesIndex = text.lastIndexOf("</resources>")
-            if (endResourcesIndex >= 0) {
-                text = text.substring(0, endResourcesIndex) +
-                    "    <string name=\"pixelboard_patches_updates_title\">$localizedUpdatesTitle</string>\n" +
                     text.substring(endResourcesIndex)
                 modified = true
             }
@@ -539,8 +499,12 @@ internal const val GBOARD_PATCHES_SETTINGS_PROVIDER_CLASS =
 internal const val GBOARD_PATCHES_SETTINGS_PROVIDER_AUTHORITY_SUFFIX = ".gboard_patches"
 private const val PATCHES_SETTINGS_ENTRY_KEY = "gboard_patches_entry"
 private const val PATCHES_SETTINGS_ENTRY_TITLE = "@string/pixelboard_patches_settings_title"
-private const val UPDATES_SETTINGS_ENTRY_KEY = "pixelboard_updates_entry"
-private const val UPDATES_SETTINGS_ENTRY_TITLE = "@string/pixelboard_patches_updates_title"
+private val HIDDEN_SETTINGS_KEYS = setOf(
+    "settings_header_rate_us",
+    "settings_header_help_and_feedback",
+    "settings_header_privacy",
+    "settings_header_about",
+)
 private const val HEADER_PREFERENCE_TAG =
     "com.google.android.libraries.inputmethod.settings.widget.HeaderPreference"
 private const val RATE_US_PREFERENCE_TAG =
@@ -571,27 +535,4 @@ private val SETTINGS_TITLE_TRANSLATIONS = mapOf(
     "nl" to "Geavanceerde instellingen",
     "th" to "การตั้งค่าขั้นสูง",
     "uk" to "Розширені налаштування",
-)
-
-private val UPDATES_TITLE_TRANSLATIONS = mapOf(
-    "en" to "PixelBoard updates",
-    "es" to "Actualizaciones de PixelBoard",
-    "fr" to "Mises à jour de PixelBoard",
-    "de" to "PixelBoard-Updates",
-    "it" to "Aggiornamenti PixelBoard",
-    "pt" to "Atualizações do PixelBoard",
-    "ru" to "Обновления PixelBoard",
-    "hi" to "PixelBoard अपडेट",
-    "ja" to "PixelBoardのアップデート",
-    "ko" to "PixelBoard 업데이트",
-    "zh" to "PixelBoard 更新",
-    "ar" to "تحديثات PixelBoard",
-    "in" to "Pembaruan PixelBoard",
-    "id" to "Pembaruan PixelBoard",
-    "tr" to "PixelBoard güncellemeleri",
-    "vi" to "Cập nhật PixelBoard",
-    "pl" to "Aktualizacje PixelBoard",
-    "nl" to "PixelBoard-updates",
-    "th" to "อัปเดต PixelBoard",
-    "uk" to "Оновлення PixelBoard",
 )
