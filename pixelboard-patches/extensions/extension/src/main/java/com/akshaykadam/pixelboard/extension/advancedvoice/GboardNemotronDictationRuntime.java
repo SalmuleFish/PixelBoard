@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -73,6 +74,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static Runnable pendingHoldRunnable;
     private static PorterDuffColorFilter waveFilter;
     private static int waveFilterColor;
+    private static final float DEFAULT_LOCAL_PROCESSING_DOTS_ALPHA = 1.5f;
+    private static final long LOCAL_PROCESSING_DOTS_DURATION_MS = 100L;
 
     private final Context context;
     private final NativeCallbacks callbacks;
@@ -1030,5 +1033,77 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         } catch (ReflectiveOperationException error) {
             Log.e("PixelBoardNemotron", "Rambler waveform tint failed", error);
         }
+    }
+
+    static float resolveLocalProcessingDotsAlpha(float flagDotsAlpha) {
+        return flagDotsAlpha > 0f ? flagDotsAlpha : DEFAULT_LOCAL_PROCESSING_DOTS_ALPHA;
+    }
+
+    public static void enableLocalProcessingDots(Object drawable, Class<?> waveHelperClass) {
+        if (active == null || drawable == null || waveHelperClass == null) {
+            return;
+        }
+        try {
+            float dotsAlpha = DEFAULT_LOCAL_PROCESSING_DOTS_ALPHA;
+            Method alphaMethod = findStaticMethod(waveHelperClass, "g");
+            if (alphaMethod != null && alphaMethod.getReturnType() == float.class) {
+                Object rawAlpha = alphaMethod.invoke(null);
+                if (rawAlpha instanceof Float value) {
+                    dotsAlpha = resolveLocalProcessingDotsAlpha(value);
+                }
+            }
+            Method animMethod = findStaticMethodBySignature(waveHelperClass, List.class, float.class, long.class);
+            if (animMethod == null) {
+                return;
+            }
+            Object keyframes = animMethod.invoke(null, dotsAlpha, LOCAL_PROCESSING_DOTS_DURATION_MS);
+            if (!(keyframes instanceof List<?>)) {
+                return;
+            }
+            Field dotsField = findField(drawable.getClass(), "d");
+            Object dotsController = dotsField != null ? dotsField.get(drawable) : null;
+            if (dotsController == null) {
+                return;
+            }
+            Method applyMethod = findMethod(dotsController.getClass(), "a", List.class);
+            if (applyMethod != null) {
+                applyMethod.invoke(dotsController, keyframes);
+            }
+        } catch (Throwable error) {
+            Log.w("PixelBoardNemotron", "Enabling local processing dots failed", error);
+        }
+    }
+
+    private static Method findStaticMethod(Class<?> clazz, String name) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            try {
+                Method method = current.getDeclaredMethod(name);
+                if (Modifier.isStatic(method.getModifiers())) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            } catch (NoSuchMethodException ignored) {
+            }
+            current = current.getSuperclass();
+        }
+        return null;
+    }
+
+    private static Method findStaticMethodBySignature(
+            Class<?> clazz, Class<?> returnType, Class<?>... parameterTypes) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            for (Method method : current.getDeclaredMethods()) {
+                if (Modifier.isStatic(method.getModifiers())
+                        && returnType.isAssignableFrom(method.getReturnType())
+                        && Arrays.equals(method.getParameterTypes(), parameterTypes)) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+            current = current.getSuperclass();
+        }
+        return null;
     }
 }

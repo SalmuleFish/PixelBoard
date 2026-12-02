@@ -13,6 +13,11 @@ import com.akshaykadam.pixelboard.patches.shared.ExternalLabel
 import com.akshaykadam.pixelboard.patches.shared.addInstructionsWithLabels
 import com.akshaykadam.pixelboard.patches.shared.bytecodePatch
 import com.akshaykadam.pixelboard.patches.shared.resourcePatch
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -89,7 +94,8 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                 """.trimIndent(),
                 ExternalLabel("stock", checkNotNull(resolveType.implementation).instructions.first()),
             )
-            wave.resolve(this).addInstructionsWithLabels(
+            val resolvedWave = wave.resolve(this)
+            resolvedWave.addInstructionsWithLabels(
                 0,
                 RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TINT_WAVE, "p2, p1"),
             )
@@ -127,6 +133,55 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                 """.trimIndent(),
                 ExternalLabel("stock", checkNotNull(consumeEventMethod.implementation).instructions.first()),
             )
+            val drawableType = resolvedWave.parameterTypes[1].toString()
+            val waveHelperClass = resolvedWave.definingClass
+            val processingController = mutableClassDefByOrNull { classDef ->
+                classDef.methods.any { method ->
+                    method.returnType == "V" &&
+                        method.parameterTypes.isEmpty() &&
+                        method.implementation?.instructions?.any { instruction ->
+                            val ref = (instruction as? ReferenceInstruction)?.reference as? StringReference
+                            ref?.string == "in_noiseRatio"
+                        } == true
+                }
+            }
+            val processingMethod = processingController?.methods?.firstOrNull { method ->
+                method.returnType == "V" &&
+                    method.parameterTypes.isEmpty() &&
+                    method.implementation?.instructions?.any { instruction ->
+                        val ref = (instruction as? ReferenceInstruction)?.reference as? StringReference
+                        ref?.string == "in_noiseRatio"
+                    } == true
+            }
+            val processingInstructions = processingMethod?.implementation?.instructions?.toList()
+            if (processingInstructions != null) {
+                val noiseIndex = processingInstructions.indexOfFirst { instruction ->
+                    val ref = (instruction as? ReferenceInstruction)?.reference as? StringReference
+                    ref?.string == "in_noiseRatio"
+                }
+                if (noiseIndex > 0 && noiseIndex + 1 < processingInstructions.size) {
+                    var drawableReg = -1
+                    for (index in (noiseIndex - 1) downTo 0) {
+                        val ins = processingInstructions[index]
+                        val fieldRef = (ins as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fieldRef?.definingClass == drawableType && ins is TwoRegisterInstruction) {
+                            drawableReg = ins.registerB
+                            break
+                        }
+                    }
+                    val scratchReg = (processingInstructions[noiseIndex + 1] as? OneRegisterInstruction)?.registerA ?: -1
+                    require(drawableReg >= 0 && scratchReg >= 0 && scratchReg != drawableReg) {
+                        "Invalid registers for local processing dots hook: drawable=$drawableReg scratch=$scratchReg"
+                    }
+                    processingMethod.addInstructionsWithLabels(
+                        noiseIndex,
+                        """
+                            const-class v$scratchReg, $waveHelperClass
+                            ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_ENABLE_LOCAL_PROCESSING_DOTS, "v$drawableReg, v$scratchReg")}
+                        """.trimIndent(),
+                    )
+                }
+            }
             break
         }
     }
