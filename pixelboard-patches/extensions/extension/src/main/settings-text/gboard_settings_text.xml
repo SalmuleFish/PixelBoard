@@ -733,6 +733,14 @@
         <translation locale="en">Turn off to use Google when online.</translation>
         <translation locale="es">Desactívalo para usar Google cuando tengas internet.</translation>
     </string>
+    <string name="gboard_patches_nemotron_hold_mic_title">
+        <translation locale="en">Hold mic for local dictation</translation>
+        <translation locale="es">Mantener el micrófono para dictado local</translation>
+    </string>
+    <string name="gboard_patches_nemotron_hold_mic_summary">
+        <translation locale="en">Press and hold the dictation button to start offline mode without turning off internet. A normal tap uses the cloud.</translation>
+        <translation locale="es">Mantén presionado el botón de dictado para activar el modo local sin desactivar internet. Un toque normal usa la nube.</translation>
+    </string>
     <string name="gboard_patches_nemotron_mic_permission">
         <translation locale="en">Allow microphone access</translation>
         <translation locale="es">Permitir acceso al micrófono</translation>

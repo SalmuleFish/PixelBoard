@@ -368,17 +368,18 @@ public final class GboardAdvancedVoiceSettingsFeature
                 localEnabled,
                 enabled -> GboardAdvancedVoiceSettings.setLocalDictationEnabled(appContext, enabled)));
         boolean localAvailable = GboardNemotronDictationRuntime.localModelAvailable(appContext);
-        int provider = localAvailable ? R.string.gboard_patches_nemotron_local
-                : R.string.gboard_patches_nemotron_google;
-        recognitionRows.add(new GboardPatchesSettingsContract.DetailRow(
-                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_provider),
-                GboardSettingsText.get(context, provider), true));
         recognitionRows.add(new GboardPatchesSettingsContract.ToggleRow(
                 GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_preference),
                 GboardSettingsText.get(context, R.string.gboard_patches_nemotron_online_choice),
                 localEnabled,
                 GboardAdvancedVoiceSettings.prefersNemotron(appContext),
                 preferred -> GboardAdvancedVoiceSettings.setPrefersNemotron(appContext, preferred)));
+        recognitionRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_hold_mic_title),
+                GboardSettingsText.get(context, R.string.gboard_patches_nemotron_hold_mic_summary),
+                localEnabled,
+                GboardAdvancedVoiceSettings.holdMicLocalDictationEnabled(appContext),
+                enabled -> GboardAdvancedVoiceSettings.setHoldMicLocalDictationEnabled(appContext, enabled)));
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             recognitionRows.add(new GboardPatchesSettingsContract.CommandRow(
                     GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_permission),

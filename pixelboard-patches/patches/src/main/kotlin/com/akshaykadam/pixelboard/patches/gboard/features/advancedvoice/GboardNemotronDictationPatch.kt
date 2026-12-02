@@ -93,7 +93,8 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                 0,
                 RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TINT_WAVE, "p2, p1"),
             )
-            val commitMethod = mutableClassDefByOrNull(extensionClass)?.methods?.firstOrNull { method ->
+            val extensionMutableClass = mutableClassDefByOrNull(extensionClass)
+            val commitMethod = extensionMutableClass?.methods?.firstOrNull { method ->
                 method.returnType == "V" &&
                     method.parameterTypes.size == 3 &&
                     method.parameterTypes[2].toString() == spanType &&
@@ -108,6 +109,23 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                     return-void
                 """.trimIndent(),
                 ExternalLabel("stock", checkNotNull(commitMethod.implementation).instructions.first()),
+            )
+            val consumeEventMethod = extensionMutableClass?.methods?.firstOrNull { method ->
+                method.name == "m" &&
+                    method.returnType == "Z" &&
+                    method.parameterTypes.size == 1 &&
+                    method.implementation != null
+            }
+            consumeEventMethod?.addInstructionsWithLabels(
+                0,
+                """
+                    ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_HANDLE_MIC_KEY_EVENT, "p0 .. p1")}
+                    move-result v0
+                    if-eqz v0, :stock
+                    const/4 v0, 0x1
+                    return v0
+                """.trimIndent(),
+                ExternalLabel("stock", checkNotNull(consumeEventMethod.implementation).instructions.first()),
             )
             break
         }
@@ -138,6 +156,7 @@ internal val gboardNemotronDictationPatch = resourcePatch {
                 val root = document.documentElement
                 val preference = document.createElement("Preference").apply {
                     setManifestAndroidAttribute("title", "Local Voice Typing")
+                    setManifestAndroidAttribute("summary", "PixelBoard · Dictado en español sin conexión")
                     setManifestAndroidAttribute("key", LOCAL_VOICE_TYPING_KEY)
                     setManifestAndroidAttribute("persistent", "false")
                 }

@@ -51,11 +51,26 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final long KEEP_WARM_MS = 60_000;
     private static final long PENDING_LOCAL_TTL_MS = 10_000L;
     private static final String DUPLICATE_GUARD_SUFFIX = "\u200B";
+    private static final int KEYCODE_PUSH_TO_RAMBLE_DOWN = -10224;
+    private static final int KEYCODE_PUSH_TO_RAMBLE_UP = -10225;
+    static final long HOLD_MIC_LOCAL_THRESHOLD_MS = 350L;
+    static final long HOLD_MIC_PUSH_TO_TALK_STOP_MS = 1_000L;
+    private static final long FORCE_LOCAL_TTL_MS = 3_000L;
+    private static final long HOLD_RELEASE_TTL_MS = 15_000L;
+    private static final long QUICK_START_GRACE_MS = 250L;
     private static final Object PENDING_LOCK = new Object();
+    private static final Object HOLD_MIC_LOCK = new Object();
+    private static volatile Handler mainHandler;
     private static volatile GboardNemotronDictationRuntime active;
     private static GboardNemotronDictationRuntime retained;
     private static String pendingLocalText;
     private static long pendingLocalAtMs;
+    private static long forceLocalUntilMs;
+    private static long holdDownAtMs;
+    private static boolean holdPending;
+    private static boolean holdTriggeredLocal;
+    private static long lastQuickStartMs;
+    private static Runnable pendingHoldRunnable;
     private static PorterDuffColorFilter waveFilter;
     private static int waveFilterColor;
 
@@ -102,11 +117,289 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     private static boolean prefersLocal(Context context) {
-        if (GboardAdvancedVoiceSettings.prefersNemotron(context)) return true;
+        if (GboardAdvancedVoiceSettings.prefersNemotron(context) || isForceLocalActive()) {
+            return true;
+        }
+        return !isNetworkValidated(context);
+    }
+
+    private static boolean isNetworkValidated(Context context) {
         ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
         NetworkCapabilities network = connectivity == null
                 ? null : connectivity.getNetworkCapabilities(connectivity.getActiveNetwork());
-        return network == null || !network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        return network != null && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
+    private static boolean isForceLocalActive() {
+        synchronized (HOLD_MIC_LOCK) {
+            long now = SystemClock.elapsedRealtime();
+            if (forceLocalUntilMs > 0L && now <= forceLocalUntilMs) {
+                return true;
+            }
+            forceLocalUntilMs = 0L;
+            return false;
+        }
+    }
+
+    private static void clearForceLocalWindow() {
+        synchronized (HOLD_MIC_LOCK) {
+            forceLocalUntilMs = 0L;
+        }
+    }
+
+    static boolean shouldTriggerPushToTalkStop(long downAtMs, long upAtMs) {
+        return downAtMs > 0L && (upAtMs - downAtMs) >= HOLD_MIC_PUSH_TO_TALK_STOP_MS;
+    }
+
+    public static boolean handleMicKeyEvent(Object extension, Object event) {
+        int keyCode = extractEventKeyCode(event);
+        if (keyCode != KEYCODE_PUSH_TO_RAMBLE_DOWN && keyCode != KEYCODE_PUSH_TO_RAMBLE_UP) {
+            return false;
+        }
+
+        long now = SystemClock.elapsedRealtime();
+        if (keyCode == KEYCODE_PUSH_TO_RAMBLE_UP) {
+            Runnable toCancel = null;
+            boolean startCloudOnQuickRelease = false;
+            boolean swallowHoldRelease = false;
+            boolean stopLocalPushToTalk = false;
+            synchronized (HOLD_MIC_LOCK) {
+                if (holdPending) {
+                    toCancel = pendingHoldRunnable;
+                    pendingHoldRunnable = null;
+                    holdPending = false;
+                    holdTriggeredLocal = false;
+                    holdDownAtMs = 0L;
+                    forceLocalUntilMs = 0L;
+                    lastQuickStartMs = now;
+                    startCloudOnQuickRelease = true;
+                } else if (holdTriggeredLocal) {
+                    boolean withinTtl = holdDownAtMs > 0L && (now - holdDownAtMs) <= HOLD_RELEASE_TTL_MS;
+                    stopLocalPushToTalk = withinTtl && shouldTriggerPushToTalkStop(holdDownAtMs, now);
+                    swallowHoldRelease = withinTtl;
+                    holdTriggeredLocal = false;
+                    holdDownAtMs = 0L;
+                }
+            }
+            if (toCancel != null) {
+                mainHandler().removeCallbacks(toCancel);
+            }
+            if (startCloudOnQuickRelease) {
+                resetRamblerControllerDebounce(extension);
+                invokeExtensionStartOrStop(extension);
+                return true;
+            }
+            if (swallowHoldRelease) {
+                if (stopLocalPushToTalk
+                        && (active != null || !isExtensionIdle(extension) || isVoiceHandlerRunning(extension))) {
+                    resetRamblerControllerDebounce(extension);
+                    invokeExtensionStartOrStop(extension);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        if (extension == null
+                || !isExtensionActivated(extension)
+                || !hasRamblerController(extension)) {
+            cancelPendingHold();
+            return false;
+        }
+        Context appContext = resolveExtensionContext(extension);
+        if (appContext == null
+                || !GboardAdvancedVoiceSettings.localDictationEnabled(appContext)
+                || !GboardAdvancedVoiceSettings.holdMicLocalDictationEnabled(appContext)
+                || !localModelAvailable(appContext)
+                || GboardAdvancedVoiceSettings.prefersNemotron(appContext)
+                || !isNetworkValidated(appContext)) {
+            cancelPendingHold();
+            return false;
+        }
+        if (active != null || !isExtensionIdle(extension) || isVoiceHandlerRunning(extension)) {
+            cancelPendingHold();
+            return false;
+        }
+
+        Runnable previousRunnable;
+        final long downAt = now;
+        Runnable triggerLocal = () -> {
+            synchronized (HOLD_MIC_LOCK) {
+                if (!holdPending || holdDownAtMs != downAt) {
+                    return;
+                }
+                holdPending = false;
+                pendingHoldRunnable = null;
+                holdTriggeredLocal = true;
+                forceLocalUntilMs = SystemClock.elapsedRealtime() + FORCE_LOCAL_TTL_MS;
+            }
+            if (active != null || !isExtensionIdle(extension) || isVoiceHandlerRunning(extension)) {
+                synchronized (HOLD_MIC_LOCK) {
+                    holdTriggeredLocal = false;
+                    holdDownAtMs = 0L;
+                    forceLocalUntilMs = 0L;
+                }
+                return;
+            }
+            resetRamblerControllerDebounce(extension);
+            if (!invokeExtensionStartOrStop(extension)) {
+                synchronized (HOLD_MIC_LOCK) {
+                    holdTriggeredLocal = false;
+                    holdDownAtMs = 0L;
+                    forceLocalUntilMs = 0L;
+                }
+            }
+        };
+        synchronized (HOLD_MIC_LOCK) {
+            if (lastQuickStartMs > 0L && (now - lastQuickStartMs) < QUICK_START_GRACE_MS) {
+                return false;
+            }
+            previousRunnable = pendingHoldRunnable;
+            pendingHoldRunnable = triggerLocal;
+            holdDownAtMs = downAt;
+            holdPending = true;
+            holdTriggeredLocal = false;
+        }
+        if (previousRunnable != null) {
+            mainHandler().removeCallbacks(previousRunnable);
+        }
+        mainHandler().postDelayed(triggerLocal, HOLD_MIC_LOCAL_THRESHOLD_MS);
+        return true;
+    }
+
+    private static void cancelPendingHold() {
+        Runnable toCancel;
+        synchronized (HOLD_MIC_LOCK) {
+            toCancel = pendingHoldRunnable;
+            pendingHoldRunnable = null;
+            holdPending = false;
+        }
+        if (toCancel != null) {
+            mainHandler().removeCallbacks(toCancel);
+        }
+    }
+
+    private static boolean hasRamblerController(Object extension) {
+        try {
+            Field controllerField = findField(extension.getClass(), "C");
+            return controllerField != null && controllerField.get(extension) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean invokeExtensionStartOrStop(Object extension) {
+        if (extension == null) {
+            return false;
+        }
+        try {
+            Method toggleMethod = findMethod(extension.getClass(), "z");
+            if (toggleMethod != null) {
+                toggleMethod.invoke(extension);
+                return true;
+            }
+        } catch (Throwable error) {
+            Log.w("PixelBoardNemotron", "Invoking Rambler start/stop failed", error);
+        }
+        return false;
+    }
+
+    private static int extractEventKeyCode(Object event) {
+        if (event == null) {
+            return 0;
+        }
+        try {
+            Method keyDataMethod = findMethod(event.getClass(), "g");
+            Object keyData = keyDataMethod != null ? keyDataMethod.invoke(event) : null;
+            Field codeField = keyData != null ? findField(keyData.getClass(), "c") : null;
+            return codeField != null ? codeField.getInt(keyData) : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static boolean isExtensionActivated(Object extension) {
+        try {
+            Method method = findMethod(extension.getClass(), "ah");
+            return method != null && Boolean.TRUE.equals(method.invoke(extension));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Context resolveExtensionContext(Object extension) {
+        try {
+            Field contextField = findField(extension.getClass(), "b");
+            Object raw = contextField != null ? contextField.get(extension) : null;
+            return raw instanceof Context ctx ? ctx.getApplicationContext() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isExtensionIdle(Object extension) {
+        try {
+            Field uiField = findField(extension.getClass(), "c");
+            Object uiManager = uiField != null ? uiField.get(extension) : null;
+            if (uiManager == null) {
+                return true;
+            }
+            Method stateMethod = findMethod(uiManager.getClass(), "h");
+            Object state = stateMethod != null ? stateMethod.invoke(uiManager) : null;
+            if (!(state instanceof Enum<?> enumState)) {
+                return true;
+            }
+            String name = enumState.name();
+            return "IDLING".equals(name) || "POST_SESSION_NOTICE".equals(name) || "ERROR".equals(name);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static void resetRamblerControllerDebounce(Object extension) {
+        try {
+            Field controllerField = findField(extension.getClass(), "C");
+            Object controller = controllerField != null ? controllerField.get(extension) : null;
+            if (controller == null) {
+                return;
+            }
+            Field lastTapField = findField(controller.getClass(), "f");
+            if (lastTapField != null) {
+                lastTapField.setLong(controller, 0L);
+            }
+            Field debounceField = findField(controller.getClass(), "i");
+            if (debounceField != null) {
+                debounceField.setBoolean(controller, false);
+            }
+            Field pushField = findField(controller.getClass(), "h");
+            if (pushField != null) {
+                pushField.setBoolean(controller, false);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean isVoiceHandlerRunning(Object extension) {
+        try {
+            Field handlerField = findField(extension.getClass(), "f");
+            Object handler = handlerField != null ? handlerField.get(extension) : null;
+            if (handler == null) {
+                return false;
+            }
+            Method runningMethod = findMethod(handler.getClass(), "d");
+            return runningMethod != null && Boolean.TRUE.equals(runningMethod.invoke(handler));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Handler mainHandler() {
+        Handler current = mainHandler;
+        if (current == null) {
+            current = new Handler(Looper.getMainLooper());
+            mainHandler = current;
+        }
+        return current;
     }
 
     static boolean supportsLocalModel(Context context) {
@@ -440,6 +733,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
 
     private void startListening() {
         if (active != this || stopping) return;
+        clearForceLocalWindow();
         callbacks.emit("g");
         callbacks.emit("a");
         callbacks.emit("d");
@@ -671,6 +965,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     private void finish(boolean keepWarm) {
+        if (active == this) {
+            clearForceLocalWindow();
+        }
         active = null;
         if (formatFallback != null) main.removeCallbacks(formatFallback);
         if (formatting != null) formatting.cancel(false);

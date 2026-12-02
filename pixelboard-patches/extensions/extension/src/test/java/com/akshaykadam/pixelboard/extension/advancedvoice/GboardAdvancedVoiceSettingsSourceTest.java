@@ -26,10 +26,11 @@ public final class GboardAdvancedVoiceSettingsSourceTest {
 
         Assert.assertTrue(keyboardGroup.contains(
                 "new GboardAdvancedVoiceSettingsFeature(context)"));
-        Assert.assertEquals(5, count(feature,
+        Assert.assertEquals(6, count(feature,
                 "new GboardPatchesSettingsContract.ToggleRow("));
         Assert.assertTrue(feature.contains("gboard_patches_local_dictation_enabled_title"));
         Assert.assertTrue(feature.contains("gboard_patches_nemotron_online_preference"));
+        Assert.assertTrue(feature.contains("gboard_patches_nemotron_hold_mic_title"));
         Assert.assertTrue(feature.contains("gboard_patches_local_formatter_toggle"));
         Assert.assertEquals(2, count(feature,
                 "new GboardPatchesSettingsContract.SelectorRow("));

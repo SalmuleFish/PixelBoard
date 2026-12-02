@@ -19,6 +19,7 @@ public final class GboardAdvancedVoiceSettings {
     public static final String PREF_KEY_BACKEND =
             "pref_advanced_voice_backend";
     private static final String PREF_KEY_PREFER_NEMOTRON = "pref_prefer_nemotron_online";
+    private static final String PREF_KEY_HOLD_MIC_LOCAL_DICTATION = "pref_local_dictation_hold_mic";
     private static final String PREF_KEY_LOCAL_DICTATION_ENABLED = "pref_local_dictation_enabled";
     private static final String PREF_KEY_FORMAT_DICTATION = "pref_format_local_dictation";
     private static final String PREF_KEY_FORMATTER_MODEL = "pref_local_formatter_model";
@@ -100,6 +101,16 @@ public final class GboardAdvancedVoiceSettings {
         SharedPreferences prefs = preferences(context);
         if (prefs == null) return;
         prefs.edit().putBoolean(PREF_KEY_PREFER_NEMOTRON, preferred).apply();
+    }
+
+    static boolean holdMicLocalDictationEnabled(Context context) {
+        return readBooleanStrict(preferences(context), PREF_KEY_HOLD_MIC_LOCAL_DICTATION, false);
+    }
+
+    static void setHoldMicLocalDictationEnabled(Context context, boolean enabled) {
+        SharedPreferences prefs = preferences(context);
+        if (prefs == null) return;
+        prefs.edit().putBoolean(PREF_KEY_HOLD_MIC_LOCAL_DICTATION, enabled).apply();
     }
 
     static boolean formatsLocalDictation(Context context) {
