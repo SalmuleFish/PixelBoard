@@ -11,12 +11,15 @@ import com.akshaykadam.pixelboard.patches.shared.ResourcePatchContext
 import com.akshaykadam.pixelboard.patches.shared.resourcePatch
 import com.akshaykadam.pixelboard.patches.shared.Constants.COMPATIBILITY_GBOARD
 import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_18610_RELEASE
+import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_1883_RELEASE
 import org.w3c.dom.Attr
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
 import com.akshaykadam.pixelboard.patches.gboard.features.emoji.gboardCandidateEmojiVibrancyPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.emoji.gboardEmojiFrequentPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.emoji.gboardEmojiSearchFallbackPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardClearBytecodePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardSyncPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardHistorySliderPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.clipboard.gboardClipboardRecentLimitPatch
@@ -29,6 +32,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.accessibility.gboardFe
 import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRamblerDictationPromptFixPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRamblerLocaleScriptFixPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRamblerMinimizeKeyPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardExpressiveLookPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardSymbolKeyLabelPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardHapticPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardSelectionCapsPatch
@@ -36,6 +40,8 @@ import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboar
 import com.akshaykadam.pixelboard.patches.gboard.features.launchericon.gboardLauncherIconVisibilityPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.language.gboardLanguageCycleDedupePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.phenotype.gboardPhenotypeBaselinePatch
+import com.akshaykadam.pixelboard.patches.gboard.features.translate.gboardTranslateLimitPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.undo.gboardUndoUnlimitedPatch
 
 internal val gboardPatchesSettingsPatch = resourcePatch(
     description = "Add Patches entry to the bottom of Gboard settings."
@@ -45,7 +51,9 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
     dependsOn(
         gboardPatchesExtensionCarrierPatch,
         gboardCandidateEmojiVibrancyPatch,
+        gboardEmojiFrequentPatch,
         gboardEmojiSearchFallbackPatch,
+        gboardClipboardClearBytecodePatch,
         gboardClipboardSyncPatch,
         gboardClipboardHistorySliderPatch,
         gboardClipboardRecentLimitPatch,
@@ -57,6 +65,7 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardRamblerDictationPromptFixPatch,
         gboardRamblerLocaleScriptFixPatch,
         gboardRamblerMinimizeKeyPatch,
+        gboardExpressiveLookPatch,
         gboardKeyboardSymbolKeyLabelPatch,
         gboardKeyboardHapticPatch,
         gboardKeyboardSelectionCapsPatch,
@@ -64,6 +73,8 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardLauncherIconVisibilityPatch,
         gboardLanguageCycleDedupePatch,
         gboardPhenotypeBaselinePatch,
+        gboardTranslateLimitPatch,
+        gboardUndoUnlimitedPatch,
     )
 
     finalize {
@@ -110,6 +121,7 @@ private fun applyPatchesSettingsPatch() = with(context) {
     applySpellCheckerXmlOverride()
     applyEmojiSuggestionXmlOverride(settingsStringValues)
     applyClipboardXmlOverride(settingsStringValues)
+    applyLauncherIconXmlOverride(settingsStringValues)
     applyPixelboardStringsOverride()
 }
 
@@ -303,7 +315,11 @@ internal fun applySpellCheckerXmlOverride() = with(context) {
             // If it is a string literal (or missing), ensure it points to @string/string_0x7f140d61.
             // If it is already a resource reference, keep it so TypedArray.getResourceId() succeeds.
             if (currentLabel == null || !currentLabel.startsWith("@string/")) {
-                val labelId = if (packageMetadata.versionName == GBOARD_18610_RELEASE) "d56" else "d61"
+                val labelId = when (packageMetadata.versionName) {
+                    GBOARD_1883_RELEASE -> "d79"
+                    GBOARD_18610_RELEASE -> "d56"
+                    else -> "d61"
+                }
                 root.setAndroidAttribute("label", "@string/string_0x7f140$labelId")
             }
         }
@@ -349,6 +365,29 @@ internal fun applyClipboardXmlOverride(stringValues: Map<String, String>) = with
 }
 
 context(context: ResourcePatchContext)
+internal fun applyLauncherIconXmlOverride(stringValues: Map<String, String>) = with(context) {
+    try {
+        document("res/xml/setting_preferences.xml").use { doc ->
+            applyLauncherIconDefaultValue(doc, stringValues)
+        }
+    } catch (_: Throwable) {
+    }
+}
+
+internal fun applyLauncherIconDefaultValue(
+    doc: Document,
+    stringValues: Map<String, String>,
+) {
+    val switches = doc.getElementsByTagName("SwitchPreferenceCompat")
+    for (i in 0 until switches.length) {
+        val element = switches.item(i) as? Element ?: continue
+        if (resolveGboardSettingsKey(element.androidAttribute("key"), stringValues) == "show_launcher_icon") {
+            element.setAndroidAttribute("defaultValue", "true")
+        }
+    }
+}
+
+context(context: ResourcePatchContext)
 internal fun applyPixelboardStringsOverride() = with(context) {
     val resDir = try {
         this.get("res")
@@ -361,16 +400,22 @@ internal fun applyPixelboardStringsOverride() = with(context) {
         .filter { it.isFile && it.name == "strings.xml" }
         .toList()
 
-    val is18610 = packageMetadata.versionName == GBOARD_18610_RELEASE
-    val spellCheckerStringNames = if (is18610) setOf("string_0x7f140d56") else setOf("string_0x7f140d61", "string_0x7f140d5e")
-    val spellCheckerSettingsStringNames = if (is18610) setOf("string_0x7f140d60") else setOf("string_0x7f140d6b", "string_0x7f140d68")
-    val settingsStringNames = setOf(if (is18610) "string_0x7f140c92" else "string_0x7f140c9a")
+    val version = packageMetadata.versionName
+    val (spellCheckerStringNames, spellCheckerSettingsStringNames, settingsStringNames) = when (version) {
+        GBOARD_1883_RELEASE -> Triple(setOf("string_0x7f140d79"), setOf("string_0x7f140d83"), setOf("string_0x7f140cb4"))
+        GBOARD_18610_RELEASE -> Triple(setOf("string_0x7f140d56"), setOf("string_0x7f140d60"), setOf("string_0x7f140c92"))
+        else -> Triple(
+            setOf("string_0x7f140d61", "string_0x7f140d5e"),
+            setOf("string_0x7f140d6b", "string_0x7f140d68"),
+            setOf("string_0x7f140c9a"),
+        )
+    }
 
     for (file in stringFiles) {
         var text = file.readText()
         var modified = false
 
-        val withPinTips = addPinTips(text, file.parentFile.name, is18610)
+        val withPinTips = addPinTips(text, file.parentFile.name, version)
         if (withPinTips != text) {
             text = withPinTips
             modified = true
@@ -504,6 +549,7 @@ private val HIDDEN_SETTINGS_KEYS = setOf(
     "settings_header_help_and_feedback",
     "settings_header_privacy",
     "settings_header_about",
+    "settings_header_sharing",
 )
 private const val HEADER_PREFERENCE_TAG =
     "com.google.android.libraries.inputmethod.settings.widget.HeaderPreference"

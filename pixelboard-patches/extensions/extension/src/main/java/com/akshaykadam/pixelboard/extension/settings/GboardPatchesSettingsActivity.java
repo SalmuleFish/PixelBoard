@@ -240,7 +240,9 @@ public final class GboardPatchesSettingsActivity extends Activity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        setTheme(resolveActivityTheme());
+        boolean useLegacyThemeResources = !"18.8.3.1022711984-release-arm64-v8a"
+                .equals(targetPackageVersionName(getPackageName()));
+        setTheme(resolveActivityTheme(useLegacyThemeResources));
         try {
             int dynamicAttr = getResources().getIdentifier("dynamicColorThemeOverlay", "attr", getPackageName());
             if (dynamicAttr != 0) {
@@ -251,12 +253,14 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
         } catch (Throwable ignored) {
         }
-        try {
-            int settingsOverlay = getResources().getIdentifier("style_0x7f1504f7", "style", getPackageName());
-            if (settingsOverlay != 0) {
-                getTheme().applyStyle(settingsOverlay, true);
+        if (useLegacyThemeResources) {
+            try {
+                int settingsOverlay = getResources().getIdentifier("style_0x7f1504f7", "style", getPackageName());
+                if (settingsOverlay != 0) {
+                    getTheme().applyStyle(settingsOverlay, true);
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         super.onCreate(savedInstanceState);
         try {
@@ -1633,21 +1637,23 @@ public final class GboardPatchesSettingsActivity extends Activity
         }
     }
 
-    private int resolveActivityTheme() {
-        try {
-            int expressiveTheme = getResources().getIdentifier(
-                    Build.VERSION.SDK_INT >= 36 ? "style_0x7f150337" : "style_0x7f150336",
-                    "style", getPackageName());
-            if (expressiveTheme == 0) {
-                expressiveTheme = getResources().getIdentifier("style_0x7f150336", "style", getPackageName());
+    private int resolveActivityTheme(boolean useLegacyThemeResources) {
+        if (useLegacyThemeResources) {
+            try {
+                int expressiveTheme = getResources().getIdentifier(
+                        Build.VERSION.SDK_INT >= 36 ? "style_0x7f150337" : "style_0x7f150336",
+                        "style", getPackageName());
+                if (expressiveTheme == 0) {
+                    expressiveTheme = getResources().getIdentifier("style_0x7f150336", "style", getPackageName());
+                }
+                if (expressiveTheme == 0) {
+                    expressiveTheme = getResources().getIdentifier("style_0x7f150337", "style", getPackageName());
+                }
+                if (expressiveTheme != 0) {
+                    return expressiveTheme;
+                }
+            } catch (Throwable ignored) {
             }
-            if (expressiveTheme == 0) {
-                expressiveTheme = getResources().getIdentifier("style_0x7f150337", "style", getPackageName());
-            }
-            if (expressiveTheme != 0) {
-                return expressiveTheme;
-            }
-        } catch (Throwable ignored) {
         }
         try {
             ActivityInfo info = getPackageManager().getActivityInfo(
@@ -3134,7 +3140,7 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
         }
         if (patchesPrefs != null) {
-            GboardRoundedKeysSettings.ensureDefaults(context, patchesPrefs);
+            GboardExpressiveLookSettings.ensureDefaults(patchesPrefs);
             GboardGoogleSansSettings.ensureDefaults(context, patchesPrefs);
             GboardUndoSettings.ensureDefaults(context, patchesPrefs);
         }
@@ -3154,8 +3160,8 @@ public final class GboardPatchesSettingsActivity extends Activity
         GboardEnglishUppercaseToggleSettings.ensureDefaults(uppercasePrefs);
         boolean upFlickUppercaseEnabled =
                 GboardEnglishUppercaseToggleSettings.readEnabled(uppercasePrefs);
-        boolean roundedKeysEnabled = patchesPrefs == null
-                || GboardRoundedKeysSettings.readEnabled(patchesPrefs);
+        boolean expressiveLookEnabled = patchesPrefs == null
+                || GboardExpressiveLookSettings.readEnabled(patchesPrefs);
         boolean frequentEmojisEnabled = patchesPrefs != null
                 && GboardEmojiSettings.readFrequentEmojisEnabled(patchesPrefs);
         boolean skipDuplicateLanguagePairs = patchesPrefs != null
@@ -3243,13 +3249,12 @@ public final class GboardPatchesSettingsActivity extends Activity
                 }));
 
         uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
-                GboardSettingsText.get(context, R.string.gboard_patches_rounded_keys_enabled_title),
-                GboardSettingsText.get(context, R.string.gboard_patches_rounded_keys_enabled_summary),
+                GboardSettingsText.get(context, R.string.gboard_patches_expressive_look_title),
+                GboardSettingsText.get(context, R.string.gboard_patches_expressive_look_summary),
                 true,
-                roundedKeysEnabled,
+                expressiveLookEnabled,
                 value -> {
-                    if (patchesPrefs != null) {
-                        GboardRoundedKeysSettings.writeEnabled(patchesPrefs, value);
+                    if (GboardExpressiveLookSettings.writeEnabled(patchesPrefs, value)) {
                         GboardRoundedKeysSettings.applyToGboardPreferences(context, value);
                         renderCurrentScreenSafely();
                     }

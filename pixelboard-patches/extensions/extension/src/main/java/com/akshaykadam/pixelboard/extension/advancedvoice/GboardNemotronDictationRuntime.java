@@ -28,8 +28,12 @@ import android.graphics.PorterDuffColorFilter;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
+
+import com.akshaykadam.pixelboard.extension.rambler.GboardRamblerMinimizeKeyRuntime;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -63,8 +67,11 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final Object HOLD_MIC_LOCK = new Object();
     private static volatile Handler mainHandler;
     private static volatile GboardNemotronDictationRuntime active;
+    private static volatile WeakReference<Object> activeExtensionRef = new WeakReference<>(null);
+    private static volatile WeakReference<View> lastEditsBannerRef = new WeakReference<>(null);
     private static GboardNemotronDictationRuntime retained;
     private static String pendingLocalText;
+    private static boolean pendingSelectionCommand;
     private static long pendingLocalAtMs;
     private static long forceLocalUntilMs;
     private static long holdDownAtMs;
@@ -91,6 +98,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private boolean recording;
     private volatile boolean stopping;
     private volatile boolean cancelled;
+    private volatile String sessionSelectedText;
 
     private GboardNemotronDictationRuntime(Context context, NativeCallbacks callbacks, byte[] replay) {
         this.context = context;
@@ -155,6 +163,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     public static boolean handleMicKeyEvent(Object extension, Object event) {
+        if (extension != null) {
+            activeExtensionRef = new WeakReference<>(extension);
+        }
         int keyCode = extractEventKeyCode(event);
         if (keyCode != KEYCODE_PUSH_TO_RAMBLE_DOWN && keyCode != KEYCODE_PUSH_TO_RAMBLE_UP) {
             return false;
@@ -282,13 +293,33 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
     }
 
-    private static boolean hasRamblerController(Object extension) {
-        try {
-            Field controllerField = findField(extension.getClass(), "C");
-            return controllerField != null && controllerField.get(extension) != null;
-        } catch (Throwable ignored) {
-            return false;
+    private static Object findRamblerController(Object extension) {
+        if (extension == null) {
+            return null;
         }
+        for (String fieldName : new String[]{"G", "C"}) {
+            try {
+                Field controllerField = findField(extension.getClass(), fieldName);
+                Object controller = controllerField != null ? controllerField.get(extension) : null;
+                if (controller == null) {
+                    continue;
+                }
+                Field lastTapField = findField(controller.getClass(), "f");
+                Field pushField = findField(controller.getClass(), "h");
+                Field debounceField = findField(controller.getClass(), "i");
+                if (lastTapField != null && lastTapField.getType() == long.class
+                        && pushField != null && pushField.getType() == boolean.class
+                        && debounceField != null && debounceField.getType() == boolean.class) {
+                    return controller;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasRamblerController(Object extension) {
+        return findRamblerController(extension) != null;
     }
 
     private static boolean invokeExtensionStartOrStop(Object extension) {
@@ -297,6 +328,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
         try {
             Method toggleMethod = findMethod(extension.getClass(), "z");
+            if (toggleMethod == null) {
+                toggleMethod = findMethod(extension.getClass(), "C");
+            }
             if (toggleMethod != null) {
                 toggleMethod.invoke(extension);
                 return true;
@@ -322,7 +356,16 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     private static boolean isExtensionActivated(Object extension) {
+        if (extension == null) {
+            return false;
+        }
         try {
+            if (findMethod(extension.getClass(), "z") == null) {
+                Method aiMethod = findMethod(extension.getClass(), "ai");
+                if (aiMethod != null && aiMethod.getReturnType() == boolean.class) {
+                    return Boolean.TRUE.equals(aiMethod.invoke(extension));
+                }
+            }
             Method method = findMethod(extension.getClass(), "ah");
             return method != null && Boolean.TRUE.equals(method.invoke(extension));
         } catch (Throwable ignored) {
@@ -361,8 +404,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
 
     private static void resetRamblerControllerDebounce(Object extension) {
         try {
-            Field controllerField = findField(extension.getClass(), "C");
-            Object controller = controllerField != null ? controllerField.get(extension) : null;
+            Object controller = findRamblerController(extension);
             if (controller == null) {
                 return;
             }
@@ -383,13 +425,17 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     private static boolean isVoiceHandlerRunning(Object extension) {
+        if (extension == null) {
+            return false;
+        }
         try {
-            Field handlerField = findField(extension.getClass(), "f");
+            boolean is1883 = findMethod(extension.getClass(), "z") == null;
+            Field handlerField = findField(extension.getClass(), is1883 ? "g" : "f");
             Object handler = handlerField != null ? handlerField.get(extension) : null;
             if (handler == null) {
                 return false;
             }
-            Method runningMethod = findMethod(handler.getClass(), "d");
+            Method runningMethod = findMethod(handler.getClass(), is1883 ? "e" : "d");
             return runningMethod != null && Boolean.TRUE.equals(runningMethod.invoke(handler));
         } catch (Throwable ignored) {
             return false;
@@ -520,55 +566,96 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             } catch (ReflectiveOperationException error) {
                 Log.e("PixelBoardNemotron", "Rambler error callback failed", error);
             }
-            emit("i");
+            finishCallback();
         }
 
         void result(String text) {
             try {
-                Method receive = callbackMethod("j");
+                Method receive;
+                try {
+                    receive = callbackMethod("k");
+                } catch (NoSuchMethodException ignored) {
+                    receive = callbackMethod("j");
+                }
                 Class<?> resultType = receive.getParameterTypes()[0];
-                boolean latest = resultType.getName().equals("aaks");
-                String builderFactory = latest ? "n" : "l";
-                Class<?> spanType = Class.forName(latest ? "aakw" : "aary", false, type.getClassLoader());
+                String resultName = resultType.getName();
+                final String builderFactory;
+                final String spanTypeName;
+                final String copyOnWriteMethod;
+                final String buildMethod;
+                final String addSpanMethod;
+                if ("abhx".equals(resultName)) {
+                    builderFactory = "p";
+                    spanTypeName = "abib";
+                    copyOnWriteMethod = "O";
+                    buildMethod = "J";
+                    addSpanMethod = "cL";
+                } else if ("aaks".equals(resultName)) {
+                    builderFactory = "n";
+                    spanTypeName = "aakw";
+                    copyOnWriteMethod = "t";
+                    buildMethod = "o";
+                    addSpanMethod = "cg";
+                } else {
+                    builderFactory = "l";
+                    spanTypeName = "aary";
+                    copyOnWriteMethod = "t";
+                    buildMethod = "o";
+                    addSpanMethod = "ch";
+                }
+                Class<?> spanType = Class.forName(spanTypeName, false, type.getClassLoader());
                 Class<?> actionType = spanType.getField("j").getType();
                 Object action = builder(actionType, builderFactory);
-                Object actionMessage = draft(action);
+                Object actionMessage = draft(action, copyOnWriteMethod);
                 actionType.getField("b").setInt(actionMessage, 0x09);
                 actionType.getField("c").setInt(actionMessage, 0);
                 actionType.getField("d").set(actionMessage, text);
 
                 Object span = builder(spanType, builderFactory);
-                Object spanMessage = draft(span);
+                Object spanMessage = draft(span, copyOnWriteMethod);
                 spanType.getField("b").setInt(spanMessage, 0x43);
                 spanType.getField("c").set(spanMessage, text);
                 spanType.getField("d").setBoolean(spanMessage, true);
-                spanType.getField("j").set(spanMessage, build(action));
+                spanType.getField("j").set(spanMessage, build(action, buildMethod));
 
                 Object result = builder(resultType, builderFactory);
-                result.getClass().getMethod(latest ? "cg" : "ch", spanType).invoke(result, build(span));
-                receive.invoke(callback, build(result));
+                result.getClass().getMethod(addSpanMethod, spanType).invoke(result, build(span, buildMethod));
+                receive.invoke(callback, build(result, buildMethod));
             } catch (ReflectiveOperationException | RuntimeException error) {
                 clearPendingLocalText();
                 Log.e("PixelBoardNemotron", "Rambler transcript could not be delivered", error);
                 error("OTHER");
                 return;
             }
-            emit("i");
+            finishCallback();
+        }
+
+        private void finishCallback() {
+            emit(declaresZeroArgMethod("j") ? "j" : "i");
+        }
+
+        private boolean declaresZeroArgMethod(String name) {
+            try {
+                type.getDeclaredMethod(name);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+                return false;
+            }
         }
 
         private static Object builder(Class<?> message, String factory) throws ReflectiveOperationException {
             return message.getMethod(factory).invoke(message.getField("a").get(null));
         }
 
-        private static Object draft(Object builder) throws ReflectiveOperationException {
-            Method copyOnWrite = builder.getClass().getDeclaredMethod("t");
+        private static Object draft(Object builder, String copyOnWriteMethod) throws ReflectiveOperationException {
+            Method copyOnWrite = builder.getClass().getDeclaredMethod(copyOnWriteMethod);
             copyOnWrite.setAccessible(true);
             copyOnWrite.invoke(builder);
             return builder.getClass().getField("b").get(builder);
         }
 
-        private static Object build(Object builder) throws ReflectiveOperationException {
-            return builder.getClass().getMethod("o").invoke(builder);
+        private static Object build(Object builder, String buildMethod) throws ReflectiveOperationException {
+            return builder.getClass().getMethod(buildMethod).invoke(builder);
         }
 
         private Method callbackMethod(String name) throws NoSuchMethodException {
@@ -639,15 +726,33 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                     callbacks.error("NO_SPEECH_DETECTED");
                     finish(true);
                 } else {
-                    String prepared = LocalDictationFormatter.prepare(context, transcript);
-                    if (prepared == null) {
-                        deliverResult(new LocalDictationFormatter.Result(
-                                transcript, LocalDictationFormatter.Source.RAW));
+                    if (LocalDictationFormatter.isConstrainedRam(context)
+                            && LocalDictationFormatter.isLargeModelActive(context)) {
+                        unbind();
+                    }
+                    String selected = resolveSelectedTextForSession(this);
+                    if (selected != null && !selected.isEmpty()) {
+                        formatting = LocalDictationFormatter.formatSelectedTextCommand(
+                                context,
+                                selected,
+                                transcript,
+                                result -> main.post(() -> deliverResult(result, true)));
+                        formatFallback = () -> deliverResult(
+                                LocalDictationFormatter.commandFallbackResult(selected, transcript),
+                                true);
+                        main.postDelayed(formatFallback, LocalDictationFormatter.commandTimeoutMs(context));
                     } else {
-                        formatting = LocalDictationFormatter.format(context, prepared,
-                                result -> main.post(() -> deliverResult(result)));
-                        formatFallback = () -> deliverResult(LocalDictationFormatter.basicFormat(prepared));
-                        main.postDelayed(formatFallback, LocalDictationFormatter.timeoutMs(context));
+                        String prepared = LocalDictationFormatter.prepare(context, transcript);
+                        if (prepared == null) {
+                            deliverResult(new LocalDictationFormatter.Result(
+                                    transcript, LocalDictationFormatter.Source.RAW), false);
+                        } else {
+                            formatting = LocalDictationFormatter.format(context, prepared,
+                                    result -> main.post(() -> deliverResult(result, false)));
+                            formatFallback = () -> deliverResult(
+                                    LocalDictationFormatter.basicFormat(prepared), false);
+                            main.postDelayed(formatFallback, LocalDictationFormatter.timeoutMs(context));
+                        }
                     }
                 }
             }
@@ -737,6 +842,12 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private void startListening() {
         if (active != this || stopping) return;
         clearForceLocalWindow();
+        sessionSelectedText = readSelectedTextFromExtension(activeExtensionRef.get());
+        Log.i("PixelBoardNemotron",
+                "Local session start hasSel="
+                        + (sessionSelectedText != null && !sessionSelectedText.isEmpty())
+                        + " selChars="
+                        + (sessionSelectedText == null ? 0 : sessionSelectedText.length()));
         callbacks.emit("g");
         callbacks.emit("a");
         callbacks.emit("d");
@@ -745,20 +856,186 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private void stop() {
         if (active != this || stopping) return;
         stopping = true;
+        hideEditsBannerIfShown();
         callbacks.emit("h");
     }
 
-    private void deliverResult(LocalDictationFormatter.Result result) {
+    private void deliverResult(LocalDictationFormatter.Result result, boolean isSelectionCommand) {
         if (active != this) return;
         GboardAdvancedVoiceSettings.setLastDictationSource(context, result.source);
-        setPendingLocalText(result.text);
+        setPendingLocalText(result.text, isSelectionCommand);
         callbacks.result(result.text);
         finish(true);
     }
 
-    private static void setPendingLocalText(String text) {
+    public static void onExtensionSession(Object extension) {
+        if (extension == null) {
+            return;
+        }
+        activeExtensionRef = new WeakReference<>(extension);
+        GboardNemotronDictationRuntime current = active;
+        if (current != null && (current.sessionSelectedText == null || current.sessionSelectedText.isEmpty())) {
+            String selected = readSelectedTextFromExtension(extension);
+            if (selected != null && !selected.isEmpty()) {
+                current.sessionSelectedText = selected;
+            }
+        }
+        if (active == null && (isExtensionIdle(extension) || !isVoiceHandlerRunning(extension))) {
+            hideEditsBannerIfShown();
+        }
+    }
+
+    private static boolean isDictatingNow() {
+        GboardNemotronDictationRuntime current = active;
+        if (current != null) {
+            return !current.stopping && !current.cancelled;
+        }
+        Object ext = activeExtensionRef.get();
+        return ext != null && !isExtensionIdle(ext) && isVoiceHandlerRunning(ext);
+    }
+
+    private static void hideEditsBannerIfShown() {
+        View banner = lastEditsBannerRef.get();
+        if (banner == null) {
+            return;
+        }
+        Runnable hideTask = () -> {
+            View current = lastEditsBannerRef.get();
+            if (current != null && current.getVisibility() == View.VISIBLE) {
+                current.animate().cancel();
+                current.setVisibility(View.GONE);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            hideTask.run();
+        } else {
+            mainHandler().post(hideTask);
+        }
+    }
+
+    public static boolean beforeRamblerBannerShow(View bannerView, String[] annotations) {
+        boolean isEditsBanner = false;
+        if (annotations != null) {
+            for (String annotation : annotations) {
+                if ("edits".equals(annotation) || "open_edits".equals(annotation)) {
+                    isEditsBanner = true;
+                    break;
+                }
+            }
+        }
+        if (isEditsBanner) {
+            boolean dictating = isDictatingNow();
+            Object extension = activeExtensionRef.get();
+            String liveSelected = readSelectedTextFromExtension(extension);
+            GboardNemotronDictationRuntime current = active;
+            if (current != null) {
+                if (liveSelected != null && !liveSelected.isEmpty()) {
+                    current.sessionSelectedText = liveSelected;
+                } else if (extension != null) {
+                    current.sessionSelectedText = null;
+                }
+            }
+            boolean hasSel = liveSelected != null && !liveSelected.isEmpty();
+            boolean allow = dictating && hasSel;
+            Log.i("PixelBoardNemotron",
+                    "Rambler edits banner allow=" + allow
+                            + " dictating=" + dictating
+                            + " hasSel=" + hasSel);
+            if (!allow) {
+                if (bannerView != null) {
+                    bannerView.animate().cancel();
+                    bannerView.setVisibility(View.GONE);
+                    if (bannerView.getParent() instanceof ViewGroup parent) {
+                        View status = parent.findViewById(0x7f0b2a55);
+                        if (status != null && status.getVisibility() != View.VISIBLE) {
+                            status.setVisibility(View.VISIBLE);
+                        }
+                    }
+                }
+                return true;
+            }
+            if (bannerView != null) {
+                lastEditsBannerRef = new WeakReference<>(bannerView);
+            }
+        }
+        if (bannerView != null) {
+            GboardRamblerMinimizeKeyRuntime.alignRamblerBanner(bannerView);
+            bannerView.post(() -> GboardRamblerMinimizeKeyRuntime.alignRamblerBanner(bannerView));
+        }
+        return false;
+    }
+
+    private static String resolveSelectedTextForSession(GboardNemotronDictationRuntime runtime) {
+        if (runtime == null) {
+            return null;
+        }
+        String existing = runtime.sessionSelectedText;
+        if (existing != null && !existing.isEmpty()) {
+            return existing;
+        }
+        String fresh = readSelectedTextFromExtension(activeExtensionRef.get());
+        if (fresh != null && !fresh.isEmpty()) {
+            runtime.sessionSelectedText = fresh;
+            return fresh;
+        }
+        return null;
+    }
+
+    private static String readSelectedTextFromExtension(Object extension) {
+        if (extension == null) {
+            return null;
+        }
+        try {
+            Object surrounding = null;
+            Method wMethod = findMethod(extension.getClass(), "w");
+            Object operator = wMethod != null ? wMethod.invoke(extension) : null;
+            if (operator != null) {
+                try {
+                    Class<?> helperClass = Class.forName("fhz", false, extension.getClass().getClassLoader());
+                    for (Method m : helperClass.getDeclaredMethods()) {
+                        Class<?>[] params = m.getParameterTypes();
+                        if (Modifier.isStatic(m.getModifiers())
+                                && params.length == 2
+                                && params[0].isInstance(operator)
+                                && params[1] == boolean.class) {
+                            m.setAccessible(true);
+                            surrounding = m.invoke(null, operator, Boolean.FALSE);
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (surrounding == null) {
+                    try {
+                        Method getSurrounding = findMethod(
+                                operator.getClass(), "m", int.class, int.class, int.class);
+                        if (getSurrounding != null) {
+                            surrounding = getSurrounding.invoke(operator, 1000, 1000, 0);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            } else {
+                Field jField = findField(extension.getClass(), "j");
+                surrounding = jField != null ? jField.get(extension) : null;
+            }
+            if (surrounding == null) {
+                return null;
+            }
+            Method oMethod = findMethod(surrounding.getClass(), "o");
+            boolean is1883Surrounding = oMethod != null
+                    && CharSequence.class.isAssignableFrom(oMethod.getReturnType());
+            String selected = readCharSequenceMethod(surrounding, is1883Surrounding ? "m" : "l");
+            return selected != null && !selected.trim().isEmpty() ? selected : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void setPendingLocalText(String text, boolean isSelectionCommand) {
         synchronized (PENDING_LOCK) {
             pendingLocalText = text;
+            pendingSelectionCommand = isSelectionCommand;
             pendingLocalAtMs = text == null ? 0L : SystemClock.elapsedRealtime();
         }
     }
@@ -766,6 +1043,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static void clearPendingLocalText() {
         synchronized (PENDING_LOCK) {
             pendingLocalText = null;
+            pendingSelectionCommand = false;
             pendingLocalAtMs = 0L;
         }
     }
@@ -824,6 +1102,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             return false;
         }
         String text;
+        boolean isSelectionCommand;
         try {
             Object raw = textField.get(span);
             if (!(raw instanceof String spanText)) {
@@ -835,6 +1114,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 }
                 if (SystemClock.elapsedRealtime() - pendingLocalAtMs > PENDING_LOCAL_TTL_MS) {
                     pendingLocalText = null;
+                    pendingSelectionCommand = false;
                     pendingLocalAtMs = 0L;
                     return false;
                 }
@@ -843,7 +1123,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                     return false;
                 }
                 text = pendingLocalText;
+                isSelectionCommand = pendingSelectionCommand;
                 pendingLocalText = null;
+                pendingSelectionCommand = false;
                 pendingLocalAtMs = 0L;
             }
             textField.set(span, text);
@@ -851,7 +1133,14 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             return false;
         }
 
-        if (text.isEmpty()) {
+        if (isSelectionCommand && operator != null && surroundingHasSelection(surroundingText)) {
+            if (tryDirectReplaceSelection(operator, text)) {
+                Log.i("PixelBoardNemotron", "Local command committed directly chars=" + text.length());
+                return true;
+            }
+        }
+
+        if (text.isEmpty() && !isSelectionCommand) {
             try {
                 textField.set(span, "");
             } catch (Throwable ignored) {
@@ -860,15 +1149,80 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
 
         try {
-            String before = readCharSequenceMethod(surroundingText, "n");
-            String selected = readCharSequenceMethod(surroundingText, "l");
-            String after = readCharSequenceMethod(surroundingText, "m");
+            Method oMethod = surroundingText != null
+                    ? findMethod(surroundingText.getClass(), "o")
+                    : null;
+            boolean is1883Surrounding = oMethod != null
+                    && CharSequence.class.isAssignableFrom(oMethod.getReturnType());
+            String before = readCharSequenceMethod(surroundingText, is1883Surrounding ? "o" : "n");
+            String selected = readCharSequenceMethod(surroundingText, is1883Surrounding ? "m" : "l");
+            String after = readCharSequenceMethod(surroundingText, is1883Surrounding ? "n" : "m");
+            if (isSelectionCommand && text.isEmpty()) {
+                String safeBefore = before == null ? "" : before;
+                String safeAfter = after == null ? "" : after;
+                if (safeBefore.endsWith(" ") && safeAfter.startsWith(" ")) {
+                    safeBefore = safeBefore.substring(0, safeBefore.length() - 1);
+                }
+                textField.set(span, safeBefore + safeAfter);
+                return false;
+            }
             String replacement = buildRamblerSpanText(before, selected, after, text);
             textField.set(span, replacement);
             return false;
         } catch (Throwable error) {
             Log.w("PixelBoardNemotron", "Local span prepare failed", error);
             return false;
+        }
+    }
+
+    private static boolean surroundingHasSelection(Object surroundingText) {
+        if (surroundingText == null) {
+            return false;
+        }
+        try {
+            Method pMethod = findMethod(surroundingText.getClass(), "p");
+            if (pMethod != null && pMethod.getReturnType() == boolean.class
+                    && Boolean.TRUE.equals(pMethod.invoke(surroundingText))) {
+                return true;
+            }
+            Method oMethod = findMethod(surroundingText.getClass(), "o");
+            boolean is1883Surrounding = oMethod != null
+                    && CharSequence.class.isAssignableFrom(oMethod.getReturnType());
+            String selected = readCharSequenceMethod(surroundingText, is1883Surrounding ? "m" : "l");
+            return selected != null && !selected.isEmpty();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean tryDirectReplaceSelection(Object operator, String replacement) {
+        if (operator == null || replacement == null) {
+            return false;
+        }
+        Method beginBatch = findMethod(operator.getClass(), "n");
+        Method finishComposing = findMethod(operator.getClass(), "b");
+        Method replaceText = findMethod(operator.getClass(), "i", int.class, int.class, CharSequence.class);
+        Method endBatch = findMethod(operator.getClass(), "u");
+        if (beginBatch == null || finishComposing == null || replaceText == null || endBatch == null) {
+            return false;
+        }
+        boolean batched = false;
+        try {
+            beginBatch.invoke(operator);
+            batched = true;
+            finishComposing.invoke(operator);
+            Object replaced = replaceText.invoke(operator, 0, 0, replacement);
+            return !(replaced instanceof Boolean) || (Boolean) replaced;
+        } catch (Throwable error) {
+            Log.w("PixelBoardNemotron", "Direct selection replacement failed", error);
+            return false;
+        } finally {
+            if (batched) {
+                try {
+                    endBatch.invoke(operator);
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 
@@ -881,7 +1235,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         String leading = "";
         if (!safeBefore.isEmpty() && !Character.isWhitespace(safeBefore.charAt(safeBefore.length() - 1))) {
             char first = text.charAt(0);
-            if (first == '\n' || isAttachingPunctuation(first)) {
+            char lastBefore = safeBefore.charAt(safeBefore.length() - 1);
+            if (first == '\n' || isAttachingPunctuation(first) || isOpeningDelimiter(lastBefore)) {
                 leading = "";
             } else if (text.startsWith("- ")) {
                 leading = "\n";
@@ -894,10 +1249,16 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 && !Character.isWhitespace(safeAfter.charAt(0))
                 && safeAfter.charAt(0) != '\u200B'
                 && !isAttachingPunctuation(safeAfter.charAt(0))
-                && !Character.isWhitespace(text.charAt(text.length() - 1))) {
+                && !Character.isWhitespace(text.charAt(text.length() - 1))
+                && !isOpeningDelimiter(text.charAt(text.length() - 1))) {
             trailing = " ";
         }
         return safeBefore + leading + text + trailing + safeAfter;
+    }
+
+    private static boolean isOpeningDelimiter(char c) {
+        return c == '(' || c == '[' || c == '{' || c == '"' || c == '\''
+                || c == '«' || c == '¿' || c == '¡';
     }
 
     private static boolean isAttachingPunctuation(char c) {
@@ -978,7 +1339,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         formatFallback = null;
         cancelled = true;
         stopping = true;
-        if (keepWarm && bound) {
+        hideEditsBannerIfShown();
+        boolean shouldKeepWarm = keepWarm && bound && !LocalDictationFormatter.isConstrainedRam(context);
+        if (shouldKeepWarm) {
             retained = this;
             main.postDelayed(releaseBinding, KEEP_WARM_MS);
         } else {
@@ -1046,6 +1409,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         try {
             float dotsAlpha = DEFAULT_LOCAL_PROCESSING_DOTS_ALPHA;
             Method alphaMethod = findStaticMethod(waveHelperClass, "g");
+            if (alphaMethod == null || alphaMethod.getReturnType() != float.class) {
+                alphaMethod = findStaticMethod(waveHelperClass, "a");
+            }
             if (alphaMethod != null && alphaMethod.getReturnType() == float.class) {
                 Object rawAlpha = alphaMethod.invoke(null);
                 if (rawAlpha instanceof Float value) {

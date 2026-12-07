@@ -1,5 +1,6 @@
 package com.akshaykadam.pixelboard.extension.advancedvoice;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.os.SystemClock;
 import android.util.Log;
@@ -31,6 +32,9 @@ import java.util.regex.Pattern;
 final class LocalDictationFormatter {
     static final long TIMEOUT_MS = 10_000;
     private static final long KEEP_WARM_MS = 60_000;
+    private static final long CONSTRAINED_KEEP_WARM_MS = 15_000L;
+    private static final long LARGE_MODEL_BYTES = 500_000_000L;
+    private static final long CONSTRAINED_RAM_THRESHOLD_BYTES = 5_500_000_000L;
     private static final int MAX_INPUT_CHARS = 2_400;
     private static final String EDIT_SYSTEM =
             "Eres un corrector de dictado en español. Corrige el texto encerrado entre <<< y >>> y devuelve únicamente ese texto corregido, sin <<<, sin >>>, sin comillas y sin notas ni explicaciones. "
@@ -43,6 +47,46 @@ final class LocalDictationFormatter {
                     + "<|im_start|>assistant\nVamos a salir el sábado con los chicos. ¿Querés venir vos también?<|im_end|>\n";
     private static final String DEFINITION_PROMPT =
             "Responde en español con una sola oración factual. Devuelve solo la definición.";
+    private static final String EMOJIFY_SYSTEM =
+            "Agrega emojis relevantes al texto en español. Conserva TODAS las palabras y líneas exactamente iguales, sin traducir, sin saludos y sin explicaciones. Devuelve SOLO el texto con emojis.";
+    private static final String EMOJIFY_FEW_SHOT =
+            "<|im_start|>user\nHoy salimos a festejar con amigos.<|im_end|>\n"
+                    + "<|im_start|>assistant\nHoy salimos a festejar con amigos 🎉🥂.<|im_end|>\n"
+                    + "<|im_start|>user\nLista de compras:\n- pan\n- leche\n- café<|im_end|>\n"
+                    + "<|im_start|>assistant\nLista de compras: 🛒\n- pan 🍞\n- leche 🥛\n- café ☕<|im_end|>\n";
+    private static final String TRANSLATE_SYSTEM =
+            "Traduce el texto según la instrucción. Devuelve ÚNICAMENTE la traducción final, sin comillas extra ni explicaciones.";
+    private static final String TRANSLATE_FEW_SHOT =
+            "<|im_start|>user\nInstrucción: tradúcelo al inglés\nTexto:\nHola, nos vemos mañana.<|im_end|>\n"
+                    + "<|im_start|>assistant\nHello, see you tomorrow.<|im_end|>\n";
+    private static final String GENERAL_COMMAND_SYSTEM =
+            "Eres un editor de texto en español. Aplica la instrucción al texto original y devuelve ÚNICAMENTE el texto final en español, sin saludos, sin comillas extra y sin explicaciones.";
+    private static final String GENERAL_COMMAND_FEW_SHOT =
+            "<|im_start|>user\nInstrucción: hazlo más formal\nTexto:\nche fijate si podes mandarme el archivo hoy<|im_end|>\n"
+                    + "<|im_start|>assistant\nPor favor, ¿podría enviarme el archivo hoy? Muchas gracias.<|im_end|>\n"
+                    + "<|im_start|>user\nInstrucción: corrígelo\nTexto:\nhola como estas manana paso por tu casa<|im_end|>\n"
+                    + "<|im_start|>assistant\nHola, ¿cómo estás? Mañana paso por tu casa.<|im_end|>\n";
+    private static final Pattern CODE_FENCE = Pattern.compile("^```[\\p{Alnum}_-]*\\s*(.*?)\\s*```$", Pattern.DOTALL);
+    private static final Pattern COMMAND_PREFIX = Pattern.compile(
+            "(?iu)^(?:(?:(?:ok(?:ay)?|sure|claro|por\\s+supuesto|perfecto|listo)[,!.:\\s]+)?(?:here(?:'s|\\s+is)\\s+[^\\n:]*|aqu[ií]\\s+(?:tienes|est[aá])\\s+[^\\n:]*|resultado|texto\\s+(?:final|editado|modificado|resultante))\\s*:?\\s*(?:\\r?\\n+)?)");
+    private static final Pattern ECHOED_COMMAND_LABEL = Pattern.compile(
+            "(?im)^\\s*(?:instruction|instrucci[oó]n|texto\\s+seleccionado)\\s*:");
+    private static final Pattern ENGLISH_CHATTY_REPLY = Pattern.compile(
+            "(?iu)^(?:ok(?:ay)?[,!\\s]|here(?:'s|\\s+is)\\b|sure[,!\\s]|i\\s+(?:added|updated|converted|changed)\\b)");
+    private static final Pattern COMMAND_EMOJIFY_TRIGGER = Pattern.compile(
+            "(?iu)\\b(?:emojis?|emoticon(?:es|os)?|emojif\\w*|caritas?|iconos?|íconos?)\\b");
+    private static final Pattern COMMAND_REMOVE_WORD = Pattern.compile(
+            "(?iu)\\b(?:quit\\w*|elimin\\w*|borr\\w*|sac\\w*|sin)\\b");
+    private static final Pattern COMMAND_TRANSLATE_TRIGGER = Pattern.compile(
+            "(?iu)\\b(?:traduc\\w*|trad[uú]c\\w*|en\\s+(?:ingl[eé]s|franc[eé]s|portugu[eé]s|alem[aá]n|italiano|espa[ñn]ol)|al\\s+(?:ingl[eé]s|franc[eé]s|portugu[eé]s|alem[aá]n|italiano|espa[ñn]ol))\\b");
+    private static final Pattern COMMAND_STRIP_EMOJIS_TRIGGER = Pattern.compile(
+            "(?iu)^(?:por\\s+favor\\s+)?(?:qu[ií]t[aá]|elimin[aá]|b[oó]rr[aá]|sac[aá])(?:le|me|los)?\\s+(?:todos\\s+)?(?:los\\s+)?emojis?[.!?\\s]*$");
+    private static final Pattern COMMAND_DELETE = Pattern.compile(
+            "(?iu)^(?:por\\s+favor\\s+)?(?:b[oó]rr[aá](?:lo|la|me)?|[eé]lim[ií]n[aá](?:lo|la|me)?|qu[ií]t[aá](?:lo|la|me)?)(?:\\s+(?:esto|todo|eso))?[.!?\\s]*$");
+    private static final Pattern COMMAND_UPPER = Pattern.compile(
+            "(?iu)^(?:por\\s+favor\\s+)?(?:p[aá]sa(?:lo|la)?\\s+a|p[oó]n(?:lo|la)?\\s+en|c[aá]mbia(?:lo|la)?\\s+a|todo\\s+en)\\s+may[uú]sculas[.!?\\s]*$");
+    private static final Pattern COMMAND_LOWER = Pattern.compile(
+            "(?iu)^(?:por\\s+favor\\s+)?(?:p[aá]sa(?:lo|la)?\\s+a|p[oó]n(?:lo|la)?\\s+en|c[aá]mbia(?:lo|la)?\\s+a|todo\\s+en)\\s+min[uú]sculas[.!?\\s]*$");
     private static final Pattern DICTATION_PREAMBLE = Pattern.compile(
             "(?iu)^\\s*(?:(?:esp[eé]rate|este|a\\s+ver|(?:estoy\\s+)?haciendo\\s+una\\s+prueba"
                     + "(?:\\s+nada\\s+m[aá]s)?)[\\s,.…:;]+)*"
@@ -214,6 +258,12 @@ final class LocalDictationFormatter {
         }
     }
 
+    enum CommandKind {
+        EMOJIFY,
+        TRANSLATE,
+        GENERAL
+    }
+
     enum Source {
         LFM(R.string.gboard_patches_local_formatter_source_lfm),
         LFM_1_2B(R.string.gboard_patches_local_formatter_source_lfm_1_2b),
@@ -241,6 +291,24 @@ final class LocalDictationFormatter {
     private LocalDictationFormatter() {
     }
 
+    static boolean isConstrainedRam(Context context) {
+        if (context == null) return false;
+        try {
+            ActivityManager am = context.getSystemService(ActivityManager.class);
+            if (am == null) return false;
+            ActivityManager.MemoryInfo memInfo = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(memInfo);
+            return memInfo.totalMem > 0L && memInfo.totalMem <= CONSTRAINED_RAM_THRESHOLD_BYTES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean isLargeModelActive(Context context) {
+        Model active = activeModel(context);
+        return active != null && active.bytes >= LARGE_MODEL_BYTES;
+    }
+
     static Model selectedModel(Context context) {
         return GboardAdvancedVoiceSettings.formatterModel(context);
     }
@@ -257,7 +325,24 @@ final class LocalDictationFormatter {
 
     static long timeoutMs(Context context) {
         Model active = activeModel(context);
-        return active != null ? active.timeoutMs : TIMEOUT_MS;
+        if (active == null) return TIMEOUT_MS;
+        if (isConstrainedRam(context)) {
+            if (active == Model.LFM_1_2B) return 22_000L;
+            if (active == Model.QWEN_1_5B) return 24_000L;
+        }
+        return active.timeoutMs;
+    }
+
+    static long commandTimeoutMs(Context context) {
+        Model active = activeModel(context);
+        boolean constrained = isConstrainedRam(context);
+        if (active == Model.QWEN_1_5B) {
+            return constrained ? 30_000L : 26_000L;
+        }
+        if (active == Model.LFM_1_2B) {
+            return constrained ? 28_000L : 24_000L;
+        }
+        return 18_000L;
     }
 
     static boolean installed(Context context) {
@@ -342,10 +427,13 @@ final class LocalDictationFormatter {
         if (!enabled(context)) return;
         Model active = activeModel(context);
         if (active == null) return;
+        if (isConstrainedRam(context) && active.bytes >= LARGE_MODEL_BYTES) {
+            return;
+        }
         String path = active.file(context).getAbsolutePath();
         WORKER.execute(() -> {
             if (installed(context, active) && load(path, 1024)) {
-                scheduleRelease();
+                scheduleRelease(context);
             }
         });
     }
@@ -476,8 +564,9 @@ final class LocalDictationFormatter {
         String path = active == null ? null : active.file(context).getAbsolutePath();
         Source lfmSource = active == null ? Source.LFM : active.source;
         String modelId = active == null ? "none" : active.id;
+        boolean constrained = isConstrainedRam(context);
         long startedAt = SystemClock.elapsedRealtime();
-        long deadline = startedAt + (active == null ? TIMEOUT_MS : active.timeoutMs);
+        long deadline = startedAt + timeoutMs(context);
         return WORKER.submit(() -> {
             Result result;
             String lfmState = "not_run";
@@ -485,9 +574,9 @@ final class LocalDictationFormatter {
             int outWords = 0;
             long loadMs = 0L;
             long genMs = 0L;
+            boolean loaded = false;
             try {
                 boolean isInstalled = active != null && installed(context, active);
-                boolean loaded = false;
                 boolean useLfm = false;
                 if (!isInstalled) {
                     lfmState = "not_installed";
@@ -501,7 +590,6 @@ final class LocalDictationFormatter {
                         lfmState = "load_failed";
                     } else {
                         useLfm = true;
-                        scheduleRelease();
                     }
                 }
                 int remaining = (int) Math.max(0, deadline - SystemClock.elapsedRealtime());
@@ -523,6 +611,14 @@ final class LocalDictationFormatter {
                 result = basicFormat(transcript);
                 lfmState = "exception";
                 outWords = tokenize(result.text).size();
+            } finally {
+                if (loaded) {
+                    if (constrained && active != null && active.bytes >= LARGE_MODEL_BYTES) {
+                        releaseHandle();
+                    } else {
+                        scheduleRelease(context);
+                    }
+                }
             }
             Log.i("PixelBoardNemotron",
                     "Local format model=" + modelId
@@ -535,6 +631,387 @@ final class LocalDictationFormatter {
                             + " ms=" + (SystemClock.elapsedRealtime() - startedAt));
             callback.accept(result);
         });
+    }
+
+    static CommandKind classifySelectionCommand(String instruction) {
+        if (instruction == null) return CommandKind.GENERAL;
+        String trimmed = instruction.trim();
+        if (trimmed.isEmpty()) return CommandKind.GENERAL;
+        if (COMMAND_EMOJIFY_TRIGGER.matcher(trimmed).find()
+                && !COMMAND_REMOVE_WORD.matcher(trimmed).find()) {
+            return CommandKind.EMOJIFY;
+        }
+        if (COMMAND_TRANSLATE_TRIGGER.matcher(trimmed).find()) {
+            return CommandKind.TRANSLATE;
+        }
+        return CommandKind.GENERAL;
+    }
+
+    static Result commandFallbackResult(String selectedText, String instruction) {
+        String safeSelected = selectedText == null ? "" : selectedText;
+        if (classifySelectionCommand(instruction) == CommandKind.EMOJIFY) {
+            return new Result(addBasicSpanishEmojis(safeSelected), Source.RULES);
+        }
+        return new Result(safeSelected, Source.RULES);
+    }
+
+    static Future<?> formatSelectedTextCommand(
+            Context context, String selectedText, String instruction, Consumer<Result> callback) {
+        String safeSelected = selectedText == null ? "" : selectedText;
+        String safeInstruction = instruction == null ? "" : instruction.trim();
+        Result deterministic = applyDeterministicSelectionCommand(safeSelected, safeInstruction);
+        if (deterministic != null) {
+            return WORKER.submit(() -> callback.accept(deterministic));
+        }
+        CommandKind kind = classifySelectionCommand(safeInstruction);
+        Model active = activeModel(context);
+        String path = active == null ? null : active.file(context).getAbsolutePath();
+        Source lfmSource = active == null ? Source.LFM : active.source;
+        String modelId = active == null ? "none" : active.id;
+        boolean constrained = isConstrainedRam(context);
+        long startedAt = SystemClock.elapsedRealtime();
+        long budgetMs = commandTimeoutMs(context);
+        long deadline = startedAt + budgetMs;
+        return WORKER.submit(() -> {
+            Result result = new Result(safeSelected, Source.RULES);
+            String state = "not_run";
+            long loadMs = 0L;
+            long genMs = 0L;
+            boolean loaded = false;
+            try {
+                if (active == null || !installed(context, active) || safeSelected.length() > MAX_INPUT_CHARS) {
+                    state = active == null ? "no_model" : "skipped";
+                    if (kind == CommandKind.EMOJIFY && safeSelected.length() <= MAX_INPUT_CHARS) {
+                        result = new Result(addBasicSpanishEmojis(safeSelected), Source.RULES);
+                        state = "rules_emoji_fallback";
+                    }
+                } else {
+                    long loadStart = SystemClock.elapsedRealtime();
+                    loaded = load(path, 1024);
+                    loadMs = SystemClock.elapsedRealtime() - loadStart;
+                    int remaining = (int) Math.max(0, deadline - SystemClock.elapsedRealtime());
+                    if (!loaded) {
+                        state = "load_failed";
+                    } else if (remaining <= 0) {
+                        state = "timeout";
+                    } else {
+                        String dictHint = LocalDictationDictionary.load(context).promptHint();
+                        String systemPrompt;
+                        String fewShot;
+                        String userInput;
+                        String cleanSelected = safeSelected.replace("<<<", "").replace(">>>", "");
+                        if (kind == CommandKind.EMOJIFY) {
+                            systemPrompt = EMOJIFY_SYSTEM + dictHint;
+                            fewShot = EMOJIFY_FEW_SHOT;
+                            userInput = cleanSelected;
+                        } else if (kind == CommandKind.TRANSLATE) {
+                            systemPrompt = TRANSLATE_SYSTEM + dictHint;
+                            fewShot = TRANSLATE_FEW_SHOT;
+                            userInput = "Instrucción: " + safeInstruction + "\nTexto:\n" + cleanSelected;
+                        } else {
+                            systemPrompt = GENERAL_COMMAND_SYSTEM + dictHint;
+                            fewShot = GENERAL_COMMAND_FEW_SHOT;
+                            userInput = "Instrucción: " + safeInstruction + "\nTexto:\n" + cleanSelected;
+                        }
+                        long genStart = SystemClock.elapsedRealtime();
+                        String raw = complete(systemPrompt, fewShot, userInput, remaining);
+                        genMs = SystemClock.elapsedRealtime() - genStart;
+                        String validated = validateSelectionCommandOutput(kind, safeSelected, raw);
+                        if (validated != null && !validated.isEmpty()) {
+                            result = new Result(validated, lfmSource);
+                            state = "ok_command";
+                        } else if (kind == CommandKind.EMOJIFY) {
+                            result = new Result(addBasicSpanishEmojis(safeSelected), Source.RULES);
+                            state = "rules_emoji_fallback";
+                        } else {
+                            state = raw == null || raw.isEmpty() ? "empty_or_timeout" : "rejected";
+                        }
+                    }
+                    if (!"ok_command".equals(state) && kind == CommandKind.EMOJIFY
+                            && !"rules_emoji_fallback".equals(state)) {
+                        result = new Result(addBasicSpanishEmojis(safeSelected), Source.RULES);
+                        state = "rules_emoji_fallback";
+                    }
+                }
+            } catch (RuntimeException error) {
+                Log.w("PixelBoardNemotron", "Local selection command failed", error);
+                state = "exception";
+                if (kind == CommandKind.EMOJIFY) {
+                    result = new Result(addBasicSpanishEmojis(safeSelected), Source.RULES);
+                    state = "rules_emoji_fallback";
+                }
+            } finally {
+                if (loaded) {
+                    if (constrained && active != null && active.bytes >= LARGE_MODEL_BYTES) {
+                        releaseHandle();
+                    } else {
+                        scheduleRelease(context);
+                    }
+                }
+            }
+            Log.i("PixelBoardNemotron",
+                    "Local command model=" + modelId
+                            + " kind=" + kind
+                            + " source=" + result.source
+                            + " state=" + state
+                            + " selWords=" + tokenize(safeSelected).size()
+                            + " cmdWords=" + tokenize(safeInstruction).size()
+                            + " outWords=" + tokenize(result.text).size()
+                            + " loadMs=" + loadMs
+                            + " genMs=" + genMs
+                            + " ms=" + (SystemClock.elapsedRealtime() - startedAt));
+            callback.accept(result);
+        });
+    }
+
+    static Result applyDeterministicSelectionCommand(String selectedText, String instruction) {
+        if (selectedText == null || instruction == null) {
+            return null;
+        }
+        String trimmed = instruction.trim();
+        if (COMMAND_STRIP_EMOJIS_TRIGGER.matcher(trimmed).matches()) {
+            return new Result(stripEmojis(selectedText), Source.RULES);
+        }
+        if (COMMAND_DELETE.matcher(trimmed).matches()) {
+            return new Result("", Source.RULES);
+        }
+        if (COMMAND_UPPER.matcher(trimmed).matches()) {
+            return new Result(selectedText.toUpperCase(Locale.getDefault()), Source.RULES);
+        }
+        if (COMMAND_LOWER.matcher(trimmed).matches()) {
+            return new Result(selectedText.toLowerCase(Locale.getDefault()), Source.RULES);
+        }
+        return null;
+    }
+
+    static String cleanSelectionCommandOutput(String rawOutput) {
+        if (rawOutput == null) {
+            return null;
+        }
+        String cleaned = rawOutput.trim();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        cleaned = stripOuterQuotesIfAdded("", cleaned);
+        cleaned = COMMAND_PREFIX.matcher(cleaned).replaceFirst("").trim();
+        Matcher fence = CODE_FENCE.matcher(cleaned);
+        if (fence.matches()) {
+            cleaned = fence.group(1).trim();
+        }
+        if (cleaned.startsWith("<<<")) {
+            cleaned = cleaned.substring(3).trim();
+        }
+        if (cleaned.endsWith(">>>")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 3).trim();
+        }
+        cleaned = COMMAND_PREFIX.matcher(cleaned).replaceFirst("").trim();
+        cleaned = stripOuterQuotesIfAdded("", cleaned);
+        if (cleaned.startsWith("<<<")) {
+            cleaned = cleaned.substring(3).trim();
+        }
+        if (cleaned.endsWith(">>>")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 3).trim();
+        }
+        if (cleaned.isEmpty() || ECHOED_COMMAND_LABEL.matcher(cleaned).find()) {
+            return null;
+        }
+        String lower = stripAccents(cleaned.toLowerCase(Locale.ROOT));
+        for (String refusal : new String[]{
+                "lo siento", "no puedo", "i cannot", "sorry,", "como modelo de lenguaje", "as an ai"}) {
+            if (lower.startsWith(refusal)) {
+                return null;
+            }
+        }
+        return cleaned;
+    }
+
+    static String validateSelectionCommandOutput(CommandKind kind, String selectedText, String rawOutput) {
+        String cleaned = cleanSelectionCommandOutput(rawOutput);
+        if (cleaned == null || cleaned.isEmpty()) {
+            return null;
+        }
+        if (kind == CommandKind.EMOJIFY) {
+            if (!containsEmoji(cleaned)) {
+                return null;
+            }
+            List<String> inTokens = tokenize(selectedText == null ? "" : selectedText);
+            List<String> outTokens = tokenize(cleaned);
+            if (!inTokens.isEmpty()) {
+                int lcs = lcsLength(inTokens, outTokens);
+                int minPreserve = (int) Math.ceil(inTokens.size() * 0.70);
+                int maxOut = inTokens.size() + Math.max(3, inTokens.size() / 4);
+                if (lcs < minPreserve || outTokens.size() > maxOut) {
+                    return null;
+                }
+            }
+            return cleaned;
+        }
+        if (kind == CommandKind.GENERAL) {
+            List<String> inTokens = tokenize(selectedText == null ? "" : selectedText);
+            if (inTokens.size() >= 3 && ENGLISH_CHATTY_REPLY.matcher(cleaned.trim()).find()) {
+                return null;
+            }
+        }
+        return cleaned;
+    }
+
+    static boolean isEmojiCodePoint(int cp) {
+        return (cp >= 0x1F300 && cp <= 0x1FAFF)
+                || (cp >= 0x2600 && cp <= 0x27BF)
+                || (cp >= 0x2300 && cp <= 0x23FF)
+                || cp == 0x2B50
+                || cp == 0x2B55
+                || cp == 0x203C
+                || cp == 0x2049
+                || cp == 0x2139
+                || (cp >= 0x2194 && cp <= 0x21AA)
+                || (cp >= 0x25AA && cp <= 0x25FE)
+                || (cp >= 0x2934 && cp <= 0x2935)
+                || (cp >= 0x3030 && cp <= 0x3299);
+    }
+
+    static boolean containsEmoji(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (isEmojiCodePoint(cp)) return true;
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    static String stripEmojis(String text) {
+        if (text == null || text.isEmpty()) return "";
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            int count = Character.charCount(cp);
+            if (isEmojiCodePoint(cp) || cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D || cp == 0x20E3) {
+                i += count;
+                continue;
+            }
+            out.appendCodePoint(cp);
+            i += count;
+        }
+        return out.toString()
+                .replaceAll("[ \\t]{2,}", " ")
+                .replaceAll("[ \\t]+(\\r?\\n)", "$1")
+                .replaceAll("(\\r?\\n)[ \\t]+", "$1")
+                .replaceAll("[ \\t]+([,.;:!?])", "$1")
+                .trim();
+    }
+
+    static String addBasicSpanishEmojis(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String[] lines = text.split("\\n", -1);
+        StringBuilder out = new StringBuilder(text.length() + lines.length * 4);
+        boolean anyAdded = false;
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) out.append('\n');
+            String line = lines[i];
+            if (line.trim().isEmpty() || containsEmoji(line)) {
+                out.append(line);
+                continue;
+            }
+            String emoji = emojiForLine(line);
+            if (emoji != null) {
+                out.append(appendEmojiToLine(line, emoji));
+                anyAdded = true;
+            } else {
+                out.append(line);
+            }
+        }
+        if (!anyAdded && lines.length == 1 && !lines[0].trim().isEmpty()) {
+            return appendEmojiToLine(lines[0], "✨");
+        }
+        return out.toString();
+    }
+
+    private static String appendEmojiToLine(String line, String emoji) {
+        String trimmedRight = line.replaceFirst("[ \\t]+$", "");
+        int trailingPunctStart = trimmedRight.length();
+        while (trailingPunctStart > 0) {
+            char c = trimmedRight.charAt(trailingPunctStart - 1);
+            if (c == '.' || c == '!' || c == '?' || c == '…') {
+                trailingPunctStart--;
+            } else {
+                break;
+            }
+        }
+        if (trailingPunctStart < trimmedRight.length()) {
+            return trimmedRight.substring(0, trailingPunctStart)
+                    + " " + emoji
+                    + trimmedRight.substring(trailingPunctStart);
+        }
+        return trimmedRight + " " + emoji;
+    }
+
+    private static String emojiForLine(String line) {
+        for (String token : tokenize(line)) {
+            String emoji = emojiForToken(token);
+            if (emoji != null) {
+                return emoji;
+            }
+        }
+        return null;
+    }
+
+    private static String emojiForToken(String token) {
+        return switch (token) {
+            case "huevo", "huevos" -> "🥚";
+            case "harina", "trigo", "avena" -> "🌾";
+            case "cacao", "chocolate" -> "🍫";
+            case "leche" -> "🥛";
+            case "pan" -> "🍞";
+            case "cafe" -> "☕";
+            case "aceite", "oliva" -> "🫒";
+            case "arroz" -> "🍚";
+            case "agua" -> "💧";
+            case "fruta", "frutas", "manzana", "manzanas" -> "🍎";
+            case "platano", "platanos", "banana", "bananas" -> "🍌";
+            case "naranja", "naranjas" -> "🍊";
+            case "queso" -> "🧀";
+            case "carne", "pollo" -> "🍗";
+            case "pescado", "atun" -> "🐟";
+            case "azucar", "dulce", "dulces" -> "🍬";
+            case "sal" -> "🧂";
+            case "tomate", "tomates" -> "🍅";
+            case "papa", "papas", "patata", "patatas" -> "🥔";
+            case "verdura", "verduras", "ensalada" -> "🥗";
+            case "pizza" -> "🍕";
+            case "hamburguesa" -> "🍔";
+            case "taco", "tacos" -> "🌮";
+            case "pastel", "torta" -> "🎂";
+            case "cerveza", "birra" -> "🍺";
+            case "vino" -> "🍷";
+            case "prueba", "test", "experimento" -> "🧪";
+            case "local", "offline", "celular", "telefono", "movil" -> "📱";
+            case "funcionando", "funciona", "listo", "ok", "correcto" -> "✅";
+            case "lista", "compras", "super", "supermercado" -> "🛒";
+            case "trabajo", "oficina", "proyecto", "informe" -> "💼";
+            case "reunion", "junta", "calendario", "cita" -> "📅";
+            case "casa", "hogar", "depto", "departamento" -> "🏠";
+            case "dinero", "banco", "pago", "pagar", "plata" -> "💰";
+            case "coche", "auto", "carro", "manejar" -> "🚗";
+            case "avion", "viaje", "viajar", "vuelo" -> "✈️";
+            case "musica", "cancion", "cantar" -> "🎵";
+            case "foto", "fotos", "album", "camara" -> "📸";
+            case "festejar", "fiesta", "cumpleanos", "celebrar" -> "🎉";
+            case "amor", "quiero", "corazon", "amo" -> "❤️";
+            case "gracias", "agradecido" -> "🙏";
+            case "hola", "saludos", "chao", "adios" -> "👋";
+            case "manana", "sol", "dia" -> "☀️";
+            case "noche", "dormir", "luna" -> "🌙";
+            case "lluvia", "llover" -> "🌧️";
+            case "fuego", "calor" -> "🔥";
+            case "idea", "pensar" -> "💡";
+            case "libro", "libros", "estudiar", "leer" -> "📚";
+            case "llamar", "llamada" -> "📞";
+            case "correo", "email", "mensaje", "chat" -> "📩";
+            case "tiempo", "hora", "horas", "tarde" -> "⏰";
+            case "familia", "amigos", "chicos" -> "🙌";
+            default -> null;
+        };
     }
 
 
@@ -966,8 +1443,16 @@ final class LocalDictationFormatter {
     }
 
     private static void scheduleRelease() {
+        scheduleRelease(KEEP_WARM_MS);
+    }
+
+    private static void scheduleRelease(Context context) {
+        scheduleRelease(isConstrainedRam(context) ? CONSTRAINED_KEEP_WARM_MS : KEEP_WARM_MS);
+    }
+
+    private static void scheduleRelease(long delayMs) {
         if (release != null) release.cancel(false);
-        release = WORKER.schedule(LocalDictationFormatter::releaseHandle, KEEP_WARM_MS, TimeUnit.MILLISECONDS);
+        release = WORKER.schedule(LocalDictationFormatter::releaseHandle, delayMs, TimeUnit.MILLISECONDS);
     }
 
     private static native long open(String path, int contextSize);

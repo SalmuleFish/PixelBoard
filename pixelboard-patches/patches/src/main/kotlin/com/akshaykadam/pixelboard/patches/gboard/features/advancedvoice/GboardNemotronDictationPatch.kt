@@ -41,6 +41,11 @@ private data class DictationTarget(
 
 private val dictationTargets = listOf(
     DictationTarget(
+        "Lkqt;", "Lkqu;", "Lktt;", "Lkth;", "Lktg;",
+        "Lfiu;", "Labib;",
+        GboardMethodTarget("Lfme;", "f", listOf("I", "Lflw;", "Landroid/view/View;"), "V"),
+    ),
+    DictationTarget(
         "Lkki;", "Lkkj;", "Lkmy;", "Lkms;", "Lkmr;",
         "Lffh;", "Laakw;",
         GboardMethodTarget("Lfig;", "f", listOf("I", "Lfhy;", "Landroid/view/View;"), "V"),
@@ -101,21 +106,34 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
             )
             val extensionMutableClass = mutableClassDefByOrNull(extensionClass)
             val commitMethod = extensionMutableClass?.methods?.firstOrNull { method ->
-                method.returnType == "V" &&
+                (method.returnType == "V" || method.returnType == "Lfiw;") &&
                     method.parameterTypes.size == 3 &&
                     method.parameterTypes[2].toString() == spanType &&
                     method.implementation != null
             }
-            commitMethod?.addInstructionsWithLabels(
-                0,
-                """
-                    ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TRY_COMMIT_LOCAL_SPAN, "p1 .. p3")}
-                    move-result v0
-                    if-eqz v0, :stock
-                    return-void
-                """.trimIndent(),
-                ExternalLabel("stock", checkNotNull(commitMethod.implementation).instructions.first()),
-            )
+            if (commitMethod != null) {
+                val returnBranch = if (commitMethod.returnType == "V") {
+                    "return-void"
+                } else {
+                    """
+                        new-instance v0, Lfiw;
+                        const-string v1, ""
+                        const/4 v2, 0x0
+                        invoke-direct {v0, v1, v1, v2}, Lfiw;-><init>(Ljava/lang/String;Ljava/lang/String;Lxsb;)V
+                        return-object v0
+                    """.trimIndent()
+                }
+                commitMethod.addInstructionsWithLabels(
+                    0,
+                    """
+                        ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_TRY_COMMIT_LOCAL_SPAN, "p1 .. p3")}
+                        move-result v0
+                        if-eqz v0, :stock
+                        $returnBranch
+                    """.trimIndent(),
+                    ExternalLabel("stock", checkNotNull(commitMethod.implementation).instructions.first()),
+                )
+            }
             val consumeEventMethod = extensionMutableClass?.methods?.firstOrNull { method ->
                 method.name == "m" &&
                     method.returnType == "Z" &&
@@ -133,6 +151,43 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                 """.trimIndent(),
                 ExternalLabel("stock", checkNotNull(consumeEventMethod.implementation).instructions.first()),
             )
+            val sessionStartMethod = extensionMutableClass?.methods?.firstOrNull { method ->
+                method.name == "B" &&
+                    method.returnType == "V" &&
+                    method.parameterTypes.size == 1 &&
+                    method.implementation != null
+            }
+            if (sessionStartMethod != null) {
+                val callRef = "${sessionStartMethod.definingClass}"
+                val startImpl = checkNotNull(sessionStartMethod.implementation)
+                if (startImpl.instructions.none {
+                        it.toString().contains("onExtensionSession")
+                    }
+                ) {
+                    sessionStartMethod.addInstructionsWithLabels(
+                        0,
+                        RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_ON_EXTENSION_SESSION, "p0 .. p0"),
+                    )
+                }
+            }
+            val sessionStopMethod = extensionMutableClass?.methods?.firstOrNull { method ->
+                method.name == "fW" &&
+                    method.returnType == "V" &&
+                    method.parameterTypes.isEmpty() &&
+                    method.implementation != null
+            }
+            if (sessionStopMethod != null) {
+                val stopImpl = checkNotNull(sessionStopMethod.implementation)
+                if (stopImpl.instructions.none {
+                        it.toString().contains("onExtensionSession")
+                    }
+                ) {
+                    sessionStopMethod.addInstructionsWithLabels(
+                        0,
+                        RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_ON_EXTENSION_SESSION, "p0 .. p0"),
+                    )
+                }
+            }
             val drawableType = resolvedWave.parameterTypes[1].toString()
             val waveHelperClass = resolvedWave.definingClass
             val processingController = mutableClassDefByOrNull { classDef ->
@@ -145,6 +200,26 @@ private val gboardNemotronDictationBytecodePatch = bytecodePatch(
                         } == true
                 }
             }
+            val bannerMethod = processingController?.methods?.firstOrNull { method ->
+                method.name == "X" &&
+                    method.returnType == "V" &&
+                    method.parameterTypes.size == 8 &&
+                    method.parameterTypes[0].toString() == "Landroid/view/View;" &&
+                    method.parameterTypes[7].toString() == "[Ljava/lang/String;" &&
+                    method.implementation != null
+            }
+            bannerMethod?.addInstructionsWithLabels(
+                0,
+                """
+                    move-object/from16 v0, p0
+                    move-object/from16 v1, p7
+                    ${RuntimeCallEmitter.invoke(RuntimeCallId.NEMOTRON_BEFORE_RAMBLER_BANNER_SHOW, "v0, v1")}
+                    move-result v0
+                    if-eqz v0, :stock
+                    return-void
+                """.trimIndent(),
+                ExternalLabel("stock", checkNotNull(bannerMethod.implementation).instructions.first()),
+            )
             val processingMethod = processingController?.methods?.firstOrNull { method ->
                 method.returnType == "V" &&
                     method.parameterTypes.isEmpty() &&
@@ -200,6 +275,19 @@ internal val gboardNemotronDictationPatch = resourcePatch {
             ensureManifestComponent(document, application, "service", serviceName).apply {
                 setManifestAndroidAttribute("exported", "false")
                 setManifestAndroidAttribute("process", ":nemotron")
+            }
+            application.childElements("processes").firstOrNull()?.let { processes ->
+                val alreadyDeclared = processes.childElements("process").any { element ->
+                    element.getAttribute("android:process") == ":nemotron" ||
+                        element.getAttributeNS("http://schemas.android.com/apk/res/android", "process") == ":nemotron"
+                }
+                if (!alreadyDeclared) {
+                    processes.appendChild(
+                        document.createElement("process").apply {
+                            setManifestAndroidAttribute("process", ":nemotron")
+                        },
+                    )
+                }
             }
             manifest.getAttribute("package")
         }
