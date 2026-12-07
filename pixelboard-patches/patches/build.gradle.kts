@@ -118,6 +118,7 @@ val androidSdk = providers.environmentVariable("ANDROID_HOME")
     })
 val buildDictationNative = tasks.register("buildDictationNative") {
     inputs.dir(nativeSourceDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("armArch", "armv8.2-a+dotprod+fp16")
     outputs.files(nativeLibrary, nativeLicense)
 
     doLast {
@@ -135,7 +136,8 @@ val buildDictationNative = tasks.register("buildDictationNative") {
             commandLine(cmake, "-S", nativeSourceDir.asFile, "-B", build, "-G", "Ninja",
                 "-DCMAKE_MAKE_PROGRAM=$ninja", "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
                 "-DCMAKE_BUILD_TYPE=Release", "-DANDROID_ABI=arm64-v8a",
-                "-DANDROID_PLATFORM=android-26", "-DANDROID_STL=c++_static")
+                "-DANDROID_PLATFORM=android-26", "-DANDROID_STL=c++_static",
+                "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16")
         }.result.get().assertNormalExitValue()
         providers.exec {
             commandLine(cmake, "--build", build, "--parallel", "4")

@@ -541,8 +541,11 @@ public final class GboardAdvancedVoiceSettingsFeature
                 null,
                 null,
                 chosenId -> {
-                    GboardAdvancedVoiceSettings.setFormatterModel(
-                            appContext, LocalDictationFormatter.Model.fromId(chosenId));
+                    LocalDictationFormatter.Model chosen = LocalDictationFormatter.Model.fromId(chosenId);
+                    GboardAdvancedVoiceSettings.setFormatterModel(appContext, chosen);
+                    if (chosen != selectedModel) {
+                        LocalDictationFormatter.releaseModelAsync();
+                    }
                     refreshSafely(host);
                 });
     }

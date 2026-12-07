@@ -79,11 +79,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL FORMATTER_JNI(generate)(
     tokens[0] = llama_vocab_bos(vocab);
     if (tokens[0] == LLAMA_TOKEN_NULL) return nullptr;
 
-    llama_memory_clear(llama_get_memory(context), false);
+    llama_memory_clear(llama_get_memory(context), true);
     if (llama_decode(context, llama_batch_get_one(tokens.data(), count + 1)) != 0) return nullptr;
 
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
-            llama_sampler_init_greedy(), llama_sampler_free);
+            llama_sampler_chain_init(llama_sampler_chain_default_params()),
+            llama_sampler_free);
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(48, 1.05f, 0.0f, 0.0f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_greedy());
     jmethodID update = nullptr;
     if (partial) {
         auto callback_class = env->GetObjectClass(partial);

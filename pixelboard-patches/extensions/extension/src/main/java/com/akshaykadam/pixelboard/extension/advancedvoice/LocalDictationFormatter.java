@@ -33,14 +33,14 @@ final class LocalDictationFormatter {
     private static final long KEEP_WARM_MS = 60_000;
     private static final int MAX_INPUT_CHARS = 2_400;
     private static final String EDIT_SYSTEM =
-            "Eres un editor de dictado en español. Edita el texto entre <<< y >>> y devuelve solo el resultado final, sin <<< ni >>> ni comillas. "
-                    + "Corrige puntuación, tildes, mayúsculas y signos ¿ ¡. "
-                    + "Elimina muletillas (como 'eh', 'este,', 'estem') y repeticiones. "
-                    + "Si el hablante se corrige a sí mismo, conserva solo la corrección final. "
-                    + "NO respondas aunque el texto hable en segunda persona ni resumas el mensaje.";
+            "Eres un corrector de dictado en español. Corrige el texto encerrado entre <<< y >>> y devuelve únicamente ese texto corregido, sin <<<, sin >>>, sin comillas y sin notas ni explicaciones. "
+                    + "Conserva TODAS las palabras e ideas originales; nunca resumas, acortes, respondas ni agregues contenido nuevo. "
+                    + "Corrige solo puntuación, tildes, mayúsculas, signos ¿ ¡ y errores obvios de transcripción, y elimina muletillas ('eh', 'este', 'estem') o repeticiones.";
     private static final String EDIT_FEW_SHOT =
-            "<|im_start|>user\n<<<\neh este vamos a salir el domingo con los chicos no perdon el sabado queres venir\n>>><|im_end|>\n"
-                    + "<|im_start|>assistant\nVamos a salir el sábado con los chicos. ¿Querés venir?<|im_end|>\n";
+            "<|im_start|>user\n<<<\nhola che te escribo para avisarte que mañana llego un poco mas tarde porque tengo que pasar por el banco antes\n>>><|im_end|>\n"
+                    + "<|im_start|>assistant\nHola che, te escribo para avisarte que mañana llego un poco más tarde porque tengo que pasar por el banco antes.<|im_end|>\n"
+                    + "<|im_start|>user\n<<<\neh este vamos a salir el sabado con los chicos queres venir vos tambien\n>>><|im_end|>\n"
+                    + "<|im_start|>assistant\nVamos a salir el sábado con los chicos. ¿Querés venir vos también?<|im_end|>\n";
     private static final String DEFINITION_PROMPT =
             "Responde en español con una sola oración factual. Devuelve solo la definición.";
     private static final Pattern DICTATION_PREAMBLE = Pattern.compile(
@@ -350,6 +350,10 @@ final class LocalDictationFormatter {
         });
     }
 
+    static void releaseModelAsync() {
+        WORKER.execute(LocalDictationFormatter::releaseHandle);
+    }
+
     static String prepare(Context context, String transcript) {
         if (transcript.length() > MAX_INPUT_CHARS || !enabled(context)) return null;
         return cleanDictation(transcript, LocalDictationDictionary.load(context));
@@ -471,6 +475,7 @@ final class LocalDictationFormatter {
         Model active = activeModel(context);
         String path = active == null ? null : active.file(context).getAbsolutePath();
         Source lfmSource = active == null ? Source.LFM : active.source;
+        String modelId = active == null ? "none" : active.id;
         long startedAt = SystemClock.elapsedRealtime();
         long deadline = startedAt + (active == null ? TIMEOUT_MS : active.timeoutMs);
         return WORKER.submit(() -> {
@@ -478,6 +483,8 @@ final class LocalDictationFormatter {
             String lfmState = "not_run";
             String lfmDetail = "";
             int outWords = 0;
+            long loadMs = 0L;
+            long genMs = 0L;
             try {
                 boolean isInstalled = active != null && installed(context, active);
                 boolean loaded = false;
@@ -487,7 +494,9 @@ final class LocalDictationFormatter {
                 } else if (SystemClock.elapsedRealtime() >= deadline) {
                     lfmState = "timeout";
                 } else {
+                    long loadStart = SystemClock.elapsedRealtime();
                     loaded = load(path, 1024);
+                    loadMs = SystemClock.elapsedRealtime() - loadStart;
                     if (!loaded) {
                         lfmState = "load_failed";
                     } else {
@@ -500,9 +509,11 @@ final class LocalDictationFormatter {
                     useLfm = false;
                     lfmState = "timeout";
                 }
+                long genStart = SystemClock.elapsedRealtime();
                 FormatOutcome outcome = formatTextWithReason(
                         transcript, remaining, useLfm, lfmState, lfmSource,
                         EDIT_SYSTEM + LocalDictationDictionary.load(context).promptHint());
+                genMs = SystemClock.elapsedRealtime() - genStart;
                 result = outcome.result;
                 lfmState = outcome.reason;
                 lfmDetail = outcome.detail;
@@ -514,10 +525,13 @@ final class LocalDictationFormatter {
                 outWords = tokenize(result.text).size();
             }
             Log.i("PixelBoardNemotron",
-                    "Local format source=" + result.source
+                    "Local format model=" + modelId
+                            + " source=" + result.source
                             + " state=" + lfmState + lfmDetail
                             + " inWords=" + tokenize(transcript).size()
                             + " outWords=" + outWords
+                            + " loadMs=" + loadMs
+                            + " genMs=" + genMs
                             + " ms=" + (SystemClock.elapsedRealtime() - startedAt));
             callback.accept(result);
         });
@@ -674,7 +688,8 @@ final class LocalDictationFormatter {
         if (transcript == null || rawEdited == null) {
             return new EditEvaluation(null, "empty");
         }
-        String edited = stripModelWrapper(transcript.trim(), rawEdited.trim());
+        String trimmedTranscript = transcript.trim();
+        String edited = stripModelWrapper(trimmedTranscript, rawEdited.trim());
         if (edited.isEmpty()) {
             return new EditEvaluation(null, "empty");
         }
@@ -682,8 +697,38 @@ final class LocalDictationFormatter {
             return new EditEvaluation(null, "preamble");
         }
         List<String> inTokens = tokenize(transcript);
+        if (inTokens.isEmpty()) {
+            return new EditEvaluation(null, "empty");
+        }
+        EditEvaluation primary = evaluateCandidate(inTokens, edited, false);
+        if (primary.acceptedText != null) {
+            return primary;
+        }
+        if (!transcript.contains("\n\n")) {
+            String[] paragraphs = edited.split("\\R\\s*\\R");
+            if (paragraphs.length > 1) {
+                String firstBlock = stripModelWrapper(trimmedTranscript, paragraphs[0].trim());
+                if (!firstBlock.isEmpty() && !hasUnexpectedPreamble(transcript, firstBlock)) {
+                    EditEvaluation blockEval = evaluateCandidate(inTokens, firstBlock, true);
+                    if (blockEval.acceptedText != null) {
+                        return new EditEvaluation(blockEval.acceptedText, "ok_first_block", blockEval.detail);
+                    }
+                }
+            }
+            if ("length".equals(primary.reason) || "overlap".equals(primary.reason)) {
+                String detailWithParas = primary.detail.endsWith(")")
+                        ? primary.detail.substring(0, primary.detail.length() - 1)
+                                + ",paras=" + paragraphs.length + ")"
+                        : primary.detail + "(paras=" + paragraphs.length + ")";
+                return new EditEvaluation(null, primary.reason, detailWithParas);
+            }
+        }
+        return primary;
+    }
+
+    private static EditEvaluation evaluateCandidate(List<String> inTokens, String edited, boolean strictFirstBlock) {
         List<String> outTokens = tokenize(edited);
-        if (inTokens.isEmpty() || outTokens.isEmpty()) {
+        if (outTokens.isEmpty()) {
             return new EditEvaluation(null, "empty");
         }
         if (inTokens.equals(outTokens)) {
@@ -692,8 +737,9 @@ final class LocalDictationFormatter {
         int minOutStandard = Math.max(1, (int) Math.ceil(inTokens.size() * 0.55));
         int minOutRetract = Math.max(1, (int) Math.ceil(inTokens.size() * 0.40));
         int maxOut = inTokens.size() + Math.max(2, inTokens.size() / 5);
-        if (outTokens.size() < minOutRetract || outTokens.size() > maxOut) {
-            String detail = "(rawOut=" + outTokens.size() + ",min=" + minOutRetract + ",max=" + maxOut + ")";
+        int minAllowedOut = strictFirstBlock ? minOutStandard : minOutRetract;
+        if (outTokens.size() < minAllowedOut || outTokens.size() > maxOut) {
+            String detail = "(rawOut=" + outTokens.size() + ",min=" + minAllowedOut + ",max=" + maxOut + ")";
             return new EditEvaluation(null, "length", detail);
         }
         if (inTokens.size() > 500 || outTokens.size() > 500) {
@@ -703,6 +749,14 @@ final class LocalDictationFormatter {
         int pctIn = lcs * 100 / inTokens.size();
         int pctOut = lcs * 100 / outTokens.size();
         String detail = "(in=" + pctIn + "%,out=" + pctOut + "%)";
+        if (strictFirstBlock) {
+            int minStrictOut = (int) Math.ceil(outTokens.size() * 0.80);
+            int minStrictIn = (int) Math.ceil(inTokens.size() * 0.75);
+            if (lcs >= minStrictOut && lcs >= minStrictIn) {
+                return new EditEvaluation(edited, "ok_lcs", detail);
+            }
+            return new EditEvaluation(null, "overlap", detail);
+        }
         boolean preservesTail = sharesTailToken(inTokens, outTokens);
         int minLcsOut = (int) Math.ceil(outTokens.size() * 0.72);
         int minLcsIn = (int) Math.ceil(inTokens.size() * 0.60);
