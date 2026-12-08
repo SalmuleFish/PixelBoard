@@ -696,9 +696,12 @@ public final class GboardAiWritingToolsRuntime {
                 return target;
             }
             if (GboardExpressiveLookSettings.isExpressiveLookPhenotypeFlag(flagName)) {
-                boolean enabled = GboardExpressiveLookSettings.isEnabled(context);
                 Object target = GboardExpressiveLookSettings.computeOverrideValue(
-                        flagName, originalResult, enabled);
+                        flagName,
+                        originalResult,
+                        GboardExpressiveLookSettings.isTopRoundedEnabled(context),
+                        GboardExpressiveLookSettings.isMaterialButtonsEnabled(context),
+                        GboardExpressiveLookSettings.isEnabled(context));
                 if (target != null && !target.equals(originalResult)) {
                     logLimited(FLAG_LOG_COUNT,
                             "flag=" + flagName

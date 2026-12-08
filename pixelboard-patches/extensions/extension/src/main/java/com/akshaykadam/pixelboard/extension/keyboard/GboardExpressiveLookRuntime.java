@@ -15,10 +15,12 @@ import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.SweepGradient;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
@@ -27,6 +29,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
 
 import com.akshaykadam.pixelboard.extension.rambler.GboardRamblerMinimizeKeyRuntime;
@@ -124,6 +127,7 @@ public final class GboardExpressiveLookRuntime {
         WeakReference<View> toolbarHolder = new WeakReference<View>(null);
         long lastFullScanUptimeMs;
         int lastVisibleHeaderSignature;
+        boolean lastDictation;
 
         Targets(View root) {
             this.rootRef = new WeakReference<View>(root);
@@ -142,21 +146,29 @@ public final class GboardExpressiveLookRuntime {
                     lastFullScanUptimeMs = 0L;
                 }
 
+                Context ctx = root != null ? root.getContext() : null;
+                boolean materialButtons = ctx != null && GboardExpressiveLookSettings.isMaterialButtonsEnabled(ctx);
+                boolean topRounded = ctx != null && GboardExpressiveLookSettings.isTopRoundedEnabled(ctx);
+
                 if (holder instanceof ViewGroup && holder.isAttachedToWindow()) {
                     ViewGroup holderGroup = (ViewGroup) holder;
                     int headerSignature = computeVisibleHeaderSignature(holderGroup);
                     View cachedMenu = menuKey.get();
                     View cachedMic = micKey.get();
-                    boolean menuOk = isKeyStillStyled(cachedMenu, holder);
-                    boolean micOk = isKeyStillStyled(cachedMic, holder);
+                    boolean menuOk = !materialButtons || isKeyStillStyled(cachedMenu, holder);
+                    boolean micOk = !materialButtons || isKeyStillStyled(cachedMic, holder);
                     long now = SystemClock.uptimeMillis();
-                    boolean animating = isKeyAnimating(cachedMenu) || isKeyAnimating(cachedMic);
+                    boolean animating = materialButtons && (isKeyAnimating(cachedMenu) || isKeyAnimating(cachedMic));
+                    boolean dictation = cachedMic != null && cachedMic.isActivated();
+                    boolean dictationSame = dictation == lastDictation;
+                    lastDictation = dictation;
                     if (headerSignature == lastVisibleHeaderSignature
-                            && (cachedMenu != null || cachedMic != null)
+                            && dictationSame
+                            && (!materialButtons || ((cachedMenu != null || cachedMic != null)
                             && (cachedMenu == null || menuOk)
                             && (cachedMic == null || micOk)
                             && !hasUncleanChildDecoration(cachedMenu)
-                            && !hasUncleanChildDecoration(cachedMic)
+                            && !hasUncleanChildDecoration(cachedMic)))
                             && (animating || (now - lastFullScanUptimeMs) < PRE_DRAW_SCAN_INTERVAL_MS)) {
                         return true;
                     }
@@ -166,8 +178,6 @@ public final class GboardExpressiveLookRuntime {
 
                 View menu = null;
                 View mic = null;
-                // Style every visible header child inside toolbarHolder (including incoming
-                // crossfade children alongside an outgoing one), preferring the last child.
                 if (holder instanceof ViewGroup && holder.isAttachedToWindow()) {
                     ViewGroup holderGroup = (ViewGroup) holder;
                     for (int i = 0; i < holderGroup.getChildCount(); i++) {
@@ -177,8 +187,11 @@ public final class GboardExpressiveLookRuntime {
                         }
                         View childMenu = findShownViewByIdName(child, MENU_KEY_ID);
                         View childMic = findShownViewByIdName(child, MIC_KEY_ID);
-                        styleSunburst(childMenu);
-                        styleSunburst(childMic);
+                        dictationActive = childMic != null && childMic.isActivated();
+                        if (materialButtons) {
+                            styleSunburst(childMenu);
+                            styleSunburst(childMic);
+                        }
                         if (childMenu != null) {
                             menu = childMenu;
                         }
@@ -188,15 +201,19 @@ public final class GboardExpressiveLookRuntime {
                     }
                     menuKey = new WeakReference<View>(menu);
                     micKey = new WeakReference<View>(mic);
-                } else {
+                } else if (materialButtons) {
                     menu = menuKey.get();
                     mic = micKey.get();
                     styleSunburst(menu);
                     styleSunburst(mic);
                 }
-                hideTopDivider(emojiRow.get());
-                spaceToolbar(holder, menu, mic);
-                scaleToolbarIcons(holder, menu, mic);
+                if (topRounded) {
+                    hideTopDivider(emojiRow.get());
+                    spaceToolbar(holder, menu, mic);
+                }
+                if (materialButtons) {
+                    scaleToolbarIcons(holder, menu, mic);
+                }
             } catch (Throwable throwable) {
                 Log.w(TAG, "[expressive] pre-draw failed", throwable);
             }
@@ -292,6 +309,7 @@ public final class GboardExpressiveLookRuntime {
     private static volatile int lastResolvedKeyboardBg;
     private static volatile int[] lastKeyboardSunburstColors;
     private static volatile String lastSummary;
+    private static volatile boolean dictationActive;
     private static volatile boolean lastMenuActivated;
     private static volatile long lastMenuStateAtMs;
     private static volatile WeakReference<View> lastMenuButtonRef = new WeakReference<View>(null);
@@ -301,7 +319,12 @@ public final class GboardExpressiveLookRuntime {
 
     public static void onKeyboardView(View view) {
         try {
-            if (view == null || !GboardExpressiveLookSettings.isEnabled(view.getContext())) {
+            if (view == null) {
+                return;
+            }
+            Context ctx = view.getContext();
+            if (!GboardExpressiveLookSettings.isTopRoundedEnabled(ctx)
+                    && !GboardExpressiveLookSettings.isMaterialButtonsEnabled(ctx)) {
                 return;
             }
             // Runs after the module has applied its rounded outline.
@@ -314,7 +337,7 @@ public final class GboardExpressiveLookRuntime {
     public static void onCompanionWidget(View widget) {
         try {
             if (widget == null || voiceToolbars.containsKey(widget)
-                    || !GboardExpressiveLookSettings.isEnabled(widget.getContext())) {
+                    || !GboardExpressiveLookSettings.isMaterialButtonsEnabled(widget.getContext())) {
                 return;
             }
             for (int[] keyIds : VOICE_TOOLBAR_KEYS) {
@@ -871,6 +894,14 @@ public final class GboardExpressiveLookRuntime {
                 }
             }
         }
+        if (button.getBackground() instanceof SunburstRipple) {
+            SunburstRipple bg = (SunburstRipple) button.getBackground();
+            bg.setTranslucent(dictationActive && !voiceToolbar);
+            boolean isMicKey = !voiceToolbar && isButtonWithIdName(button, MIC_KEY_ID);
+            boolean wantGlow = isMicKey && !dictationActive
+                    && GboardExpressiveLookSettings.isMicGlowEnabled(button.getContext());
+            bg.setAiGlow(wantGlow);
+        }
         if (isMenuKey) {
             lastMenuActivated = button.isActivated();
             lastMenuStateAtMs = SystemClock.uptimeMillis();
@@ -1122,6 +1153,14 @@ public final class GboardExpressiveLookRuntime {
             return sunburst.isAnimating();
         }
 
+        void setTranslucent(boolean translucent) {
+            sunburst.setTranslucent(translucent);
+        }
+
+        void setAiGlow(boolean enabled) {
+            sunburst.setAiGlow(enabled);
+        }
+
         void animateFromPreviousActivated(boolean previousActivated) {
             sunburst.animateFromPreviousActivated(previousActivated);
         }
@@ -1246,6 +1285,127 @@ public final class GboardExpressiveLookRuntime {
         private int iconColor;
         private ValueAnimator activeAnimator;
         private Runnable pendingMorphStart;
+        private boolean translucent;
+        private float fillFactor = 1f;
+        private ValueAnimator fillAnimator;
+        private boolean aiGlowEnabled;
+        private Paint glowPaint;
+        private SweepGradient bloomShader;
+        private SweepGradient sheenShader;
+        private Matrix glowMatrix;
+        private float glowAngleDeg;
+        private ValueAnimator glowAnimator;
+
+        void setAiGlow(boolean enabled) {
+            if (aiGlowEnabled == enabled) {
+                if (enabled) syncGlowAnimator();
+                return;
+            }
+            aiGlowEnabled = enabled;
+            if (enabled && glowPaint == null) {
+                glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glowPaint.setStyle(Paint.Style.STROKE);
+                glowPaint.setStrokeCap(Paint.Cap.ROUND);
+                glowPaint.setStrokeJoin(Paint.Join.ROUND);
+                glowMatrix = new Matrix();
+            }
+            syncGlowAnimator();
+            invalidateSelf();
+        }
+
+        private void syncGlowAnimator() {
+            View host = hostRef.get();
+            boolean shouldRun = aiGlowEnabled && !activated && !translucent
+                    && host != null && host.isAttachedToWindow() && host.isShown()
+                    && M3ExpressiveMotion.shouldAnimate(host.getContext());
+            if (!shouldRun) {
+                if (glowAnimator != null) {
+                    glowAnimator.cancel();
+                    glowAnimator = null;
+                }
+                return;
+            }
+            if (glowAnimator != null && glowAnimator.isRunning()) {
+                return;
+            }
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 360f);
+            anim.setDuration(6500L);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(a -> {
+                View h = hostRef.get();
+                if (!aiGlowEnabled || activated || translucent || h == null || !h.isAttachedToWindow() || !h.isShown()) {
+                    a.cancel();
+                    return;
+                }
+                glowAngleDeg = (Float) a.getAnimatedValue();
+                invalidateSelf();
+            });
+            glowAnimator = anim;
+            anim.start();
+        }
+
+        private void drawAiGlow(Canvas canvas, float cx, float cy) {
+            if (!aiGlowEnabled || activated || fillFactor <= 0.85f || bloomShader == null || glowPaint == null) {
+                return;
+            }
+            float breath = 0.78f + 0.22f * (float) Math.sin(Math.toRadians(glowAngleDeg * 2.0));
+            glowMatrix.setRotate(glowAngleDeg, cx, cy);
+            bloomShader.setLocalMatrix(glowMatrix);
+            canvas.save();
+            canvas.scale(1.01f, 1.01f, cx, cy);
+            glowPaint.setShader(bloomShader);
+            glowPaint.setAlpha(Math.round(0x16 * breath));
+            glowPaint.setStrokeWidth(7.5f * density);
+            canvas.drawPath(path, glowPaint);
+            glowPaint.setAlpha(Math.round(0x28 * breath));
+            glowPaint.setStrokeWidth(4.6f * density);
+            canvas.drawPath(path, glowPaint);
+            glowPaint.setAlpha(Math.round(0x40 * breath));
+            glowPaint.setStrokeWidth(2.4f * density);
+            canvas.drawPath(path, glowPaint);
+            if (sheenShader != null) {
+                sheenShader.setLocalMatrix(glowMatrix);
+                glowPaint.setShader(sheenShader);
+                glowPaint.setAlpha(Math.round(0x88 * breath));
+                glowPaint.setStrokeWidth(1.1f * density);
+                canvas.drawPath(path, glowPaint);
+            }
+            canvas.restore();
+        }
+
+        /** Acrylic look: fades the fill to semi-transparent while dictating. */
+        void setTranslucent(boolean value) {
+            if (translucent == value) {
+                return;
+            }
+            translucent = value;
+            syncGlowAnimator();
+            float target = value ? 0.45f : 1f;
+            View host = hostRef.get();
+            if (fillAnimator != null) {
+                fillAnimator.cancel();
+            }
+            if (host == null || !M3ExpressiveMotion.shouldAnimate(host.getContext())) {
+                fillFactor = target;
+                invalidateSelf();
+                return;
+            }
+            ValueAnimator anim = ValueAnimator.ofFloat(fillFactor, target);
+            anim.setDuration(240L);
+            anim.addUpdateListener(a -> {
+                fillFactor = (Float) a.getAnimatedValue();
+                invalidateSelf();
+            });
+            fillAnimator = anim;
+            anim.start();
+        }
+
+        private void drawFill(Canvas canvas) {
+            int alpha = Math.round((fillColor >>> 24) * fillFactor);
+            paint.setColor((fillColor & 0x00FFFFFF) | (alpha << 24));
+            canvas.drawPath(path, paint);
+        }
 
         SunburstDrawable(int color, View hostView, boolean voiceToolbar) {
             this(color, FALLBACK_SUNBURST_ICON, hostView, voiceToolbar);
@@ -1441,6 +1601,18 @@ public final class GboardExpressiveLookRuntime {
             lastBuiltCloverDepth = -1f;
             cachedRadius = sunburstDiameter(
                     Math.min(bounds.width(), bounds.height()), density, voiceToolbar) / 2f;
+            if (!bounds.isEmpty()) {
+                float cx = bounds.exactCenterX();
+                float cy = bounds.exactCenterY();
+                bloomShader = new SweepGradient(
+                        cx, cy,
+                        new int[] {0x004285F4, 0xFF4285F4, 0xFF8AB4F8, 0xFFA142F4, 0xFFEA6B8B, 0xFF4285F4, 0x004285F4},
+                        new float[] {0.00f, 0.18f, 0.36f, 0.56f, 0.72f, 0.88f, 1.00f});
+                sheenShader = new SweepGradient(
+                        cx, cy,
+                        new int[] {0x00FFFFFF, 0x008AB4F8, 0xCC8AB4F8, 0xFFFFFFFF, 0xCCA142F4, 0x00A142F4, 0x00FFFFFF},
+                        new float[] {0.00f, 0.30f, 0.44f, 0.52f, 0.62f, 0.74f, 1.00f});
+            }
             rebuildPathForCurrentBounds();
         }
 
@@ -1476,7 +1648,8 @@ public final class GboardExpressiveLookRuntime {
             float cx = bounds.exactCenterX();
             float cy = bounds.exactCenterY();
             if (!hasTransform && !hasHighlight) {
-                canvas.drawPath(path, paint);
+                drawAiGlow(canvas, cx, cy);
+                drawFill(canvas);
                 return;
             }
             canvas.save();
@@ -1486,7 +1659,8 @@ public final class GboardExpressiveLookRuntime {
             if (currentScale != 1.0f) {
                 canvas.scale(currentScale, currentScale, cx, cy);
             }
-            canvas.drawPath(path, paint);
+            drawAiGlow(canvas, cx, cy);
+            drawFill(canvas);
             if (hasHighlight) {
                 int alpha = Math.min(255, Math.round(currentHighlightAlpha * 0x38));
                 highlightPaint.setColor((iconColor & 0x00FFFFFF) | (alpha << 24));

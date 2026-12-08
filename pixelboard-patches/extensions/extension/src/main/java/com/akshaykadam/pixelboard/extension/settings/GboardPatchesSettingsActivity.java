@@ -3162,6 +3162,12 @@ public final class GboardPatchesSettingsActivity extends Activity
                 GboardEnglishUppercaseToggleSettings.readEnabled(uppercasePrefs);
         boolean expressiveLookEnabled = patchesPrefs == null
                 || GboardExpressiveLookSettings.readEnabled(patchesPrefs);
+        boolean topRoundedEnabled = patchesPrefs == null
+                || GboardExpressiveLookSettings.readTopRoundedEnabled(patchesPrefs);
+        boolean materialButtonsEnabled = patchesPrefs == null
+                || GboardExpressiveLookSettings.readMaterialButtonsEnabled(patchesPrefs);
+        boolean micGlowEnabled = patchesPrefs == null
+                || GboardExpressiveLookSettings.readMicGlowEnabled(patchesPrefs);
         boolean frequentEmojisEnabled = patchesPrefs != null
                 && GboardEmojiSettings.readFrequentEmojisEnabled(patchesPrefs);
         boolean skipDuplicateLanguagePairs = patchesPrefs != null
@@ -3256,6 +3262,39 @@ public final class GboardPatchesSettingsActivity extends Activity
                 value -> {
                     if (GboardExpressiveLookSettings.writeEnabled(patchesPrefs, value)) {
                         GboardRoundedKeysSettings.applyToGboardPreferences(context, value);
+                        renderCurrentScreenSafely();
+                    }
+                }));
+
+        uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                "Top keyboard rounding",
+                "Round the top corners of the keyboard.",
+                expressiveLookEnabled,
+                topRoundedEnabled,
+                value -> {
+                    if (GboardExpressiveLookSettings.writeTopRoundedEnabled(patchesPrefs, value)) {
+                        renderCurrentScreenSafely();
+                    }
+                }));
+
+        uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                "Material toolbar buttons",
+                "Style the menu and microphone toolbar buttons with Material Expressive shapes.",
+                expressiveLookEnabled,
+                materialButtonsEnabled,
+                value -> {
+                    if (GboardExpressiveLookSettings.writeMaterialButtonsEnabled(patchesPrefs, value)) {
+                        renderCurrentScreenSafely();
+                    }
+                }));
+
+        uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                "AI mic button glow",
+                "Add a subtle luminous AI glow around the Rambler voice typing button.",
+                expressiveLookEnabled && materialButtonsEnabled,
+                micGlowEnabled,
+                value -> {
+                    if (GboardExpressiveLookSettings.writeMicGlowEnabled(patchesPrefs, value)) {
                         renderCurrentScreenSafely();
                     }
                 }));

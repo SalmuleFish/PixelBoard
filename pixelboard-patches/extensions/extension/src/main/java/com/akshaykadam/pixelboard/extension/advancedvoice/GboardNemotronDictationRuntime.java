@@ -52,6 +52,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private static final int ERROR = 3;
     private static final int SAMPLE_RATE = 16_000;
     static final int MAX_CAPTURE_SECONDS = 5 * 60;
+    /** Flip to true to re-enable selection-based Rambler edits and banner gating. */
+    static final boolean ENABLE_SELECTION_VOICE_EDITS = false;
     private static final long MAX_CAPTURE_MS = MAX_CAPTURE_SECONDS * 1000L;
     private static final long KEEP_WARM_MS = 60_000;
     private static final long PENDING_LOCAL_TTL_MS = 10_000L;
@@ -730,7 +732,9 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                             && LocalDictationFormatter.isLargeModelActive(context)) {
                         unbind();
                     }
-                    String selected = resolveSelectedTextForSession(this);
+                    String selected = ENABLE_SELECTION_VOICE_EDITS
+                            ? resolveSelectedTextForSession(this)
+                            : null;
                     if (selected != null && !selected.isEmpty()) {
                         formatting = LocalDictationFormatter.formatSelectedTextCommand(
                                 context,
@@ -842,12 +846,16 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     private void startListening() {
         if (active != this || stopping) return;
         clearForceLocalWindow();
-        sessionSelectedText = readSelectedTextFromExtension(activeExtensionRef.get());
-        Log.i("PixelBoardNemotron",
-                "Local session start hasSel="
-                        + (sessionSelectedText != null && !sessionSelectedText.isEmpty())
-                        + " selChars="
-                        + (sessionSelectedText == null ? 0 : sessionSelectedText.length()));
+        if (ENABLE_SELECTION_VOICE_EDITS) {
+            sessionSelectedText = readSelectedTextFromExtension(activeExtensionRef.get());
+            Log.i("PixelBoardNemotron",
+                    "Local session start hasSel="
+                            + (sessionSelectedText != null && !sessionSelectedText.isEmpty())
+                            + " selChars="
+                            + (sessionSelectedText == null ? 0 : sessionSelectedText.length()));
+        } else {
+            sessionSelectedText = null;
+        }
         callbacks.emit("g");
         callbacks.emit("a");
         callbacks.emit("d");
@@ -869,7 +877,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
     }
 
     public static void onExtensionSession(Object extension) {
-        if (extension == null) {
+        if (!ENABLE_SELECTION_VOICE_EDITS || extension == null) {
             return;
         }
         activeExtensionRef = new WeakReference<>(extension);
@@ -923,7 +931,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 }
             }
         }
-        if (isEditsBanner) {
+        if (ENABLE_SELECTION_VOICE_EDITS && isEditsBanner) {
             boolean dictating = isDictatingNow();
             Object extension = activeExtensionRef.get();
             String liveSelected = readSelectedTextFromExtension(extension);
@@ -1123,7 +1131,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                     return false;
                 }
                 text = pendingLocalText;
-                isSelectionCommand = pendingSelectionCommand;
+                isSelectionCommand = ENABLE_SELECTION_VOICE_EDITS && pendingSelectionCommand;
                 pendingLocalText = null;
                 pendingSelectionCommand = false;
                 pendingLocalAtMs = 0L;

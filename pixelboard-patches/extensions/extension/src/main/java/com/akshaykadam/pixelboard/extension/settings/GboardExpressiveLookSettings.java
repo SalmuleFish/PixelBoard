@@ -22,6 +22,9 @@ import android.content.SharedPreferences;
  */
 public final class GboardExpressiveLookSettings {
     public static final String PREF_KEY_ENABLED = "expressive_look_enabled";
+    public static final String PREF_KEY_TOP_ROUNDED = "expressive_top_rounded_enabled";
+    public static final String PREF_KEY_MATERIAL_BUTTONS = "expressive_material_buttons_enabled";
+    public static final String PREF_KEY_MIC_GLOW = "expressive_mic_glow_enabled";
     public static final boolean DEFAULT_ENABLED = true;
 
     public static final String FLAG_TOP_ROUNDED_KEYBOARD = "top_rounded_keyboard";
@@ -33,6 +36,9 @@ public final class GboardExpressiveLookSettings {
     public static final double TOP_CORNER_RADIUS_DP = 28.0d;
 
     private static volatile Boolean cachedEnabled;
+    private static volatile Boolean cachedTopRounded;
+    private static volatile Boolean cachedMaterialButtons;
+    private static volatile Boolean cachedMicGlow;
 
     private GboardExpressiveLookSettings() {
     }
@@ -48,14 +54,85 @@ public final class GboardExpressiveLookSettings {
         return preferences.getBoolean(PREF_KEY_ENABLED, DEFAULT_ENABLED);
     }
 
+    public static boolean readTopRoundedEnabled(SharedPreferences preferences) {
+        return preferences == null || preferences.getBoolean(PREF_KEY_TOP_ROUNDED, DEFAULT_ENABLED);
+    }
+
+    public static boolean readMaterialButtonsEnabled(SharedPreferences preferences) {
+        return preferences == null || preferences.getBoolean(PREF_KEY_MATERIAL_BUTTONS, DEFAULT_ENABLED);
+    }
+
+    public static boolean readMicGlowEnabled(SharedPreferences preferences) {
+        return preferences == null || preferences.getBoolean(PREF_KEY_MIC_GLOW, DEFAULT_ENABLED);
+    }
+
     public static void ensureDefaults(SharedPreferences preferences) {
         if (preferences == null) {
             return;
         }
+        SharedPreferences.Editor editor = null;
         if (!preferences.contains(PREF_KEY_ENABLED)) {
-            preferences.edit()
-                    .putBoolean(PREF_KEY_ENABLED, DEFAULT_ENABLED)
-                    .apply();
+            editor = preferences.edit().putBoolean(PREF_KEY_ENABLED, DEFAULT_ENABLED);
+        }
+        if (!preferences.contains(PREF_KEY_TOP_ROUNDED)) {
+            if (editor == null) editor = preferences.edit();
+            editor.putBoolean(PREF_KEY_TOP_ROUNDED, DEFAULT_ENABLED);
+        }
+        if (!preferences.contains(PREF_KEY_MATERIAL_BUTTONS)) {
+            if (editor == null) editor = preferences.edit();
+            editor.putBoolean(PREF_KEY_MATERIAL_BUTTONS, DEFAULT_ENABLED);
+        }
+        if (!preferences.contains(PREF_KEY_MIC_GLOW)) {
+            if (editor == null) editor = preferences.edit();
+            editor.putBoolean(PREF_KEY_MIC_GLOW, DEFAULT_ENABLED);
+        }
+        if (editor != null) {
+            editor.apply();
+        }
+    }
+
+    public static boolean isTopRoundedEnabled(Context context) {
+        if (!isEnabled(context)) return false;
+        Boolean cached = cachedTopRounded;
+        if (cached != null) return cached.booleanValue();
+        if (context == null) return DEFAULT_ENABLED;
+        try {
+            SharedPreferences prefs = preferences(context);
+            boolean val = readTopRoundedEnabled(prefs);
+            if (prefs != null) cachedTopRounded = Boolean.valueOf(val);
+            return val;
+        } catch (Throwable ignored) {
+            return DEFAULT_ENABLED;
+        }
+    }
+
+    public static boolean isMaterialButtonsEnabled(Context context) {
+        if (!isEnabled(context)) return false;
+        Boolean cached = cachedMaterialButtons;
+        if (cached != null) return cached.booleanValue();
+        if (context == null) return DEFAULT_ENABLED;
+        try {
+            SharedPreferences prefs = preferences(context);
+            boolean val = readMaterialButtonsEnabled(prefs);
+            if (prefs != null) cachedMaterialButtons = Boolean.valueOf(val);
+            return val;
+        } catch (Throwable ignored) {
+            return DEFAULT_ENABLED;
+        }
+    }
+
+    public static boolean isMicGlowEnabled(Context context) {
+        if (!isMaterialButtonsEnabled(context)) return false;
+        Boolean cached = cachedMicGlow;
+        if (cached != null) return cached.booleanValue();
+        if (context == null) return DEFAULT_ENABLED;
+        try {
+            SharedPreferences prefs = preferences(context);
+            boolean val = readMicGlowEnabled(prefs);
+            if (prefs != null) cachedMicGlow = Boolean.valueOf(val);
+            return val;
+        } catch (Throwable ignored) {
+            return DEFAULT_ENABLED;
         }
     }
 
@@ -82,6 +159,9 @@ public final class GboardExpressiveLookSettings {
 
     public static void invalidateCache() {
         cachedEnabled = null;
+        cachedTopRounded = null;
+        cachedMaterialButtons = null;
+        cachedMicGlow = null;
     }
 
     public static boolean writeEnabled(SharedPreferences preferences, boolean enabled) {
@@ -89,6 +169,27 @@ public final class GboardExpressiveLookSettings {
             return false;
         }
         boolean saved = preferences.edit().putBoolean(PREF_KEY_ENABLED, enabled).commit();
+        invalidateCache();
+        return saved;
+    }
+
+    public static boolean writeTopRoundedEnabled(SharedPreferences preferences, boolean enabled) {
+        if (preferences == null) return false;
+        boolean saved = preferences.edit().putBoolean(PREF_KEY_TOP_ROUNDED, enabled).commit();
+        invalidateCache();
+        return saved;
+    }
+
+    public static boolean writeMaterialButtonsEnabled(SharedPreferences preferences, boolean enabled) {
+        if (preferences == null) return false;
+        boolean saved = preferences.edit().putBoolean(PREF_KEY_MATERIAL_BUTTONS, enabled).commit();
+        invalidateCache();
+        return saved;
+    }
+
+    public static boolean writeMicGlowEnabled(SharedPreferences preferences, boolean enabled) {
+        if (preferences == null) return false;
+        boolean saved = preferences.edit().putBoolean(PREF_KEY_MIC_GLOW, enabled).commit();
         invalidateCache();
         return saved;
     }
@@ -104,17 +205,33 @@ public final class GboardExpressiveLookSettings {
     }
 
     public static Object computeOverrideValue(String flagName, Object originalResult, boolean enabled) {
-        if (!enabled) {
-            return originalResult;
+        return computeOverrideValue(flagName, originalResult, enabled, enabled, enabled);
+    }
+
+    public static Object computeOverrideValue(
+            String flagName,
+            Object originalResult,
+            boolean topRoundedEnabled,
+            boolean materialButtonsEnabled,
+            boolean roundedKeysEnabled) {
+        if (GboardRoundedKeysSettings.isRoundedKeyPhenotypeFlag(flagName)
+                && roundedKeysEnabled
+                && originalResult instanceof Boolean) {
+            return Boolean.TRUE;
         }
-        if ((GboardRoundedKeysSettings.isRoundedKeyPhenotypeFlag(flagName)
-                || FLAG_TOP_ROUNDED_KEYBOARD.equals(flagName)
+        if ((FLAG_TOP_ROUNDED_KEYBOARD.equals(flagName)
                 || FLAG_ALWAYS_TOP_ROUNDED_KEYBOARD.equals(flagName))
+                && (topRoundedEnabled || materialButtonsEnabled)
                 && originalResult instanceof Boolean) {
             return Boolean.TRUE;
         }
         if (FLAG_TOP_ROUNDED_KEYBOARD_RADIUS.equals(flagName) && originalResult instanceof Double) {
-            return Double.valueOf(TOP_CORNER_RADIUS_DP);
+            if (topRoundedEnabled) {
+                return Double.valueOf(TOP_CORNER_RADIUS_DP);
+            }
+            if (materialButtonsEnabled) {
+                return Double.valueOf(0.0d);
+            }
         }
         return originalResult;
     }
