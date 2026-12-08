@@ -896,7 +896,7 @@ public final class GboardExpressiveLookRuntime {
         }
         if (button.getBackground() instanceof SunburstRipple) {
             SunburstRipple bg = (SunburstRipple) button.getBackground();
-            bg.setTranslucent(dictationActive && !voiceToolbar);
+            bg.setTranslucent(voiceToolbar || dictationActive);
             boolean isMicKey = !voiceToolbar && isButtonWithIdName(button, MIC_KEY_ID);
             boolean wantGlow = isMicKey && !dictationActive
                     && GboardExpressiveLookSettings.isMicGlowEnabled(button.getContext());
@@ -1053,7 +1053,8 @@ public final class GboardExpressiveLookRuntime {
             int fill = KeyboardThemeColors.deriveSurfaceColor(keyboardBg, toolbarIconColor, 0.24f);
             int icon = KeyboardThemeColors.ensureContrastingIcon(fill, toolbarIconColor);
             if (voiceToolbar) {
-                return new int[] {fill, icon};
+                int lighter = lightenSunburstFill(fill, 0.18f);
+                return new int[] {lighter, KeyboardThemeColors.ensureContrastingIcon(lighter, icon)};
             }
             return rememberKeyboardColors(keyboardBg, fill, icon);
         }
@@ -1061,8 +1062,17 @@ public final class GboardExpressiveLookRuntime {
         return new int[] {FALLBACK_SUNBURST_FILL, FALLBACK_SUNBURST_ICON};
     }
 
+    static int lightenSunburstFill(int color, float factor) {
+        int a = color >>> 24;
+        int r = Math.min(255, Math.round(((color >> 16) & 0xFF) + (255 - ((color >> 16) & 0xFF)) * factor));
+        int g = Math.min(255, Math.round(((color >> 8) & 0xFF) + (255 - ((color >> 8) & 0xFF)) * factor));
+        int b = Math.min(255, Math.round((color & 0xFF) + (255 - (color & 0xFF)) * factor));
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     private static int[] rememberKeyboardColors(int keyboardBg, int fill, int icon) {
-        int[] resolved = new int[] {fill, icon};
+        int lighterFill = lightenSunburstFill(fill, 0.18f);
+        int[] resolved = new int[] {lighterFill, KeyboardThemeColors.ensureContrastingIcon(lighterFill, icon)};
         if (keyboardBg != 0) {
             lastResolvedKeyboardBg = keyboardBg;
         }
