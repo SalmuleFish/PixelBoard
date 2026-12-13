@@ -450,7 +450,7 @@ class GboardPackageRenameTransformTest {
         val settings = loadSettingsDocuments()
 
         applyGboardPackageRename(manifest, settings)
-        applyGboardPatchesSettings(manifest, settings)
+        applyGboardPatchesSettings(manifest, settings, includeUpdater = true)
         val beforeSecondRename = listOf(manifest, *settings.toTypedArray()).map(::serialize)
         val secondResult = applyGboardPackageRename(manifest, settings)
 
@@ -459,7 +459,7 @@ class GboardPackageRenameTransformTest {
             beforeSecondRename,
             listOf(manifest, *settings.toTypedArray()).map(::serialize),
         )
-        assertFinalSettingsIdentity(manifest, settings)
+        assertFinalSettingsIdentity(manifest, settings, includeUpdater = true)
     }
 
     @Test
@@ -470,7 +470,7 @@ class GboardPackageRenameTransformTest {
         applyGboardPatchesSettings(manifest, settings)
         applyGboardPackageRename(manifest, settings)
 
-        assertFinalSettingsIdentity(manifest, settings)
+        assertFinalSettingsIdentity(manifest, settings, includeUpdater = false)
     }
 
     @Test
@@ -518,29 +518,11 @@ class GboardPackageRenameTransformTest {
         val launcherActivity = elements(manifest, "activity").single { activity ->
             androidAttribute(activity, "name") == "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
         }
-        assertEquals("false", androidAttribute(launcherActivity, "enabled"))
+        assertEquals("true", androidAttribute(launcherActivity, "enabled"))
 
         settings.forEach { document ->
             assertEquals(PIXELBOARD_SETTINGS_TITLE, androidAttribute(document.documentElement, "title"))
         }
-    }
-
-    @Test
-    fun `applyLauncherIconDefaultValue sets defaultValue true for show_launcher_icon switch`() {
-        val preferencesXml = parse(
-            """<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
-                <SwitchPreferenceCompat android:key="@string/string_0x7f140a83" android:persistent="true" />
-                <SwitchPreferenceCompat android:key="@string/other_pref" android:persistent="true" />
-            </PreferenceScreen>""",
-            namespaceAware = true,
-        )
-        val stringValues = mapOf("string_0x7f140a83" to "show_launcher_icon")
-
-        applyLauncherIconDefaultValue(preferencesXml, stringValues)
-
-        val switches = elements(preferencesXml, "SwitchPreferenceCompat")
-        assertEquals("true", androidAttribute(switches[0], "defaultValue"))
-        assertEquals(null, androidAttribute(switches[1], "defaultValue"))
     }
 
     @Test
@@ -654,7 +636,7 @@ class GboardPackageRenameTransformTest {
         val launcherActivity = elements(manifest, "activity").single { activity ->
             androidAttribute(activity, "name") == "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
         }
-        assertEquals("false", androidAttribute(launcherActivity, "enabled"))
+        assertEquals("true", androidAttribute(launcherActivity, "enabled"))
 
         settings.forEach { document ->
             assertEquals(PIXELBOARD_SETTINGS_TITLE, androidAttribute(document.documentElement, "title"))
@@ -700,6 +682,7 @@ class GboardPackageRenameTransformTest {
     private fun assertFinalSettingsIdentity(
         manifest: Document,
         settings: List<Document>,
+        includeUpdater: Boolean,
     ) {
         assertEquals(FINAL_PACKAGE, manifest.documentElement.getAttribute("package"))
         assertFalse(serialize(manifest).contains(DOUBLE_PREFIX))
@@ -717,7 +700,16 @@ class GboardPackageRenameTransformTest {
             val matchingIntents = elements(document, "intent").filter { intent ->
                 androidAttribute(intent, "targetClass") == SETTINGS_ACTIVITY_CLASS
             }
-            assertEquals(listOf("android.intent.action.MAIN"), matchingIntents.map { androidAttribute(it, "action") })
+            val expectedActions = if (includeUpdater) {
+                listOf(
+                    "android.intent.action.MAIN",
+                    "com.akshaykadam.pixelboard.action.UPDATES",
+                    "com.akshaykadam.pixelboard.action.SHARE",
+                )
+            } else {
+                listOf("android.intent.action.MAIN")
+            }
+            assertEquals(expectedActions, matchingIntents.map { androidAttribute(it, "action") })
             matchingIntents.forEach { intent ->
                 assertEquals(FINAL_PACKAGE, androidAttribute(intent, "targetPackage"))
             }
@@ -727,7 +719,7 @@ class GboardPackageRenameTransformTest {
         }
 
         val components = componentNames(manifest)
-        assertEquals(31, components.getValue("activity").size)
+        assertEquals(32, components.getValue("activity").size)
         assertEquals(22, components.getValue("service").size)
         assertEquals(12, components.getValue("receiver").size)
         assertEquals(9, components.getValue("provider").size)

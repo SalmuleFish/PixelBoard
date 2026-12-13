@@ -34,6 +34,11 @@ private data class LanguageCycleTarget(
 
 private val LANGUAGE_CYCLE_TARGETS = listOf(
     LanguageCycleTarget(
+        GboardMethodTarget("Lpiq;", "u", listOf("Z", "Lpib;"), "Z"),
+        "Lrig;->e(Lpho;Z)Lpho;",
+        "Lpho;",
+    ),
+    LanguageCycleTarget(
         method = GboardMethodTarget(
             classType = "Lozt;",
             name = "t",
@@ -42,6 +47,16 @@ private val LANGUAGE_CYCLE_TARGETS = listOf(
         ),
         nextEntryCall = "Lqyf;->g(Loyq;Z)Loyq;",
         entryType = "Loyq;",
+    ),
+    LanguageCycleTarget(
+        method = GboardMethodTarget(
+            classType = "Lsmv;",
+            name = "t",
+            parameterTypes = listOf("Z", "Lsme;"),
+            returnType = "Z",
+        ),
+        nextEntryCall = "Lulf;->g(Lslr;Z)Lslr;",
+        entryType = "Lslr;",
     ),
 )
 

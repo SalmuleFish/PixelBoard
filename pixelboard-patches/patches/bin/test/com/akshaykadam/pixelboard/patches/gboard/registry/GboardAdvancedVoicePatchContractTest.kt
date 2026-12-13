@@ -5,7 +5,9 @@ import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAd
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoice1831LanguageDownloadGuardPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoiceFeatureMarkerPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardAdvancedVoiceFlagValuePatch
+import com.akshaykadam.pixelboard.patches.gboard.features.advancedvoice.gboardNemotronDictationPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRambler1803OfficialSelectorPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.rambler.gboardRamblerEditsPromptPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesSettingsPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.generated.GboardTargetAdmission
 import java.nio.charset.StandardCharsets
@@ -27,13 +29,22 @@ class GboardAdvancedVoicePatchContractTest {
         val compatiblePackages = row.getAsJsonObject("compatiblePackages")
         assertEquals(setOf(GBOARD_PACKAGE), compatiblePackages.keySet())
         assertEquals(
-            listOf(GBOARD_VERSION, GBOARD_VERSION_1831, GBOARD_VERSION_1831_RELEASE, GBOARD_VERSION_1841_RELEASE, GBOARD_VERSION_1853_RELEASE, GBOARD_VERSION_1863_RELEASE),
+            listOf(
+                GBOARD_VERSION,
+                GBOARD_VERSION_1831,
+                GBOARD_VERSION_1831_RELEASE,
+                GBOARD_VERSION_1841_RELEASE,
+                GBOARD_VERSION_1853_RELEASE,
+                GBOARD_VERSION_1863_RELEASE,
+                GBOARD_VERSION_18610_RELEASE,
+                GBOARD_VERSION_1883_RELEASE,
+            ),
             compatiblePackages.getAsJsonArray(GBOARD_PACKAGE).map { it.asString },
         )
     }
 
     @Test
-    fun formal1803AdmissionUsesTypedFlagsAndOfficialVoiceSelectionOnly() {
+    fun advancedVoiceIncludesNemotronAlongsideAdmittedContributions() {
         assertEquals(
             setOf(
                 "advanced_voice_typing.flag",
@@ -46,10 +57,12 @@ class GboardAdvancedVoicePatchContractTest {
             listOf(
                 gboardPatchesSettingsPatch,
                 gboardAdvancedVoiceFeatureMarkerPatch,
+                gboardNemotronDictationPatch,
                 gboardAdvancedVoiceFlagValuePatch,
                 gboardAdvancedVoice1803ZhTwPatch,
                 gboardAdvancedVoice1831LanguageDownloadGuardPatch,
                 gboardRambler1803OfficialSelectorPatch,
+                gboardRamblerEditsPromptPatch,
             ),
             gboardAdvancedVoiceTypingPatch.dependencies.toList(),
         )
@@ -81,5 +94,7 @@ class GboardAdvancedVoicePatchContractTest {
         const val GBOARD_VERSION_1841_RELEASE = "18.4.1.985164140-release-arm64-v8a"
         const val GBOARD_VERSION_1853_RELEASE = "18.5.3.993608717-release-arm64-v8a"
         const val GBOARD_VERSION_1863_RELEASE = "18.6.3.1002251336-release-arm64-v8a"
+        const val GBOARD_VERSION_18610_RELEASE = "18.6.10.1002251336-release-arm64-v8a"
+        const val GBOARD_VERSION_1883_RELEASE = "18.8.3.1022711984-release-arm64-v8a"
     }
 }

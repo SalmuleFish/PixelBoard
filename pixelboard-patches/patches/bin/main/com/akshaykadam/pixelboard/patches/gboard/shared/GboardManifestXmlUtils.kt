@@ -89,7 +89,7 @@ internal fun Element.removeManifestAndroidAttribute(localName: String) {
     removeAttribute("android:$localName")
 }
 
-private fun ensureNamedManifestChild(
+internal fun ensureNamedManifestChild(
     document: Document,
     parent: Element,
     tagName: String,

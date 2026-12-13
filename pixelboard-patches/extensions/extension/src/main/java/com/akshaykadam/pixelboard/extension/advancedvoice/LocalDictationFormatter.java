@@ -29,7 +29,7 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class LocalDictationFormatter {
+public final class LocalDictationFormatter {
     static final long TIMEOUT_MS = 10_000;
     private static final long KEEP_WARM_MS = 60_000;
     private static final long CONSTRAINED_KEEP_WARM_MS = 15_000L;
@@ -181,6 +181,7 @@ final class LocalDictationFormatter {
     private static String loadedPath;
     private static int loadedContextSize;
     private static ScheduledFuture<?> release;
+    private static volatile long lastKeyboardOpenWarmUpAtMs;
 
     enum Model {
         LFM_350M(
@@ -421,6 +422,21 @@ final class LocalDictationFormatter {
         if (bytes < 1_000_000L) return "< 1 MB";
         if (bytes < 1_000_000_000L) return Math.round(bytes / 1_000_000.0) + " MB";
         return String.format(Locale.US, "%.1f GB", bytes / 1_000_000_000.0);
+    }
+
+    public static void warmUpOnKeyboardOpen(Context context) {
+        if (context == null) return;
+        Context appContext = context.getApplicationContext();
+        if (!GboardAdvancedVoiceSettings.localDictationEnabled(appContext)
+                || !GboardAdvancedVoiceSettings.preloadOnKeyboardOpen(appContext)) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastKeyboardOpenWarmUpAtMs < 5_000L) {
+            return;
+        }
+        lastKeyboardOpenWarmUpAtMs = now;
+        warmUp(appContext);
     }
 
     static void warmUp(Context context) {

@@ -32,6 +32,7 @@ import android.view.ViewTreeObserver;
 import android.view.animation.LinearInterpolator;
 import android.widget.ImageView;
 
+import com.akshaykadam.pixelboard.extension.advancedvoice.LocalDictationFormatter;
 import com.akshaykadam.pixelboard.extension.rambler.GboardRamblerMinimizeKeyRuntime;
 import com.akshaykadam.pixelboard.extension.settings.GboardExpressiveLookSettings;
 
@@ -323,6 +324,7 @@ public final class GboardExpressiveLookRuntime {
                 return;
             }
             Context ctx = view.getContext();
+            LocalDictationFormatter.warmUpOnKeyboardOpen(ctx);
             if (!GboardExpressiveLookSettings.isTopRoundedEnabled(ctx)
                     && !GboardExpressiveLookSettings.isMaterialButtonsEnabled(ctx)) {
                 return;

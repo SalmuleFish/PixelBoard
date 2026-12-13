@@ -380,6 +380,12 @@ public final class GboardAdvancedVoiceSettingsFeature
                 localEnabled,
                 GboardAdvancedVoiceSettings.holdMicLocalDictationEnabled(appContext),
                 enabled -> GboardAdvancedVoiceSettings.setHoldMicLocalDictationEnabled(appContext, enabled)));
+        recognitionRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                "Precargar modelo al abrir el teclado",
+                "Carga el modelo de IA local en cuanto abres el teclado. Desactívalo para cargarlo solo al activar el micrófono (sistema anterior).",
+                localEnabled && localAvailable,
+                GboardAdvancedVoiceSettings.preloadOnKeyboardOpen(appContext),
+                enabled -> GboardAdvancedVoiceSettings.setPreloadOnKeyboardOpen(appContext, enabled)));
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             recognitionRows.add(new GboardPatchesSettingsContract.CommandRow(
                     GboardSettingsText.get(context, R.string.gboard_patches_nemotron_mic_permission),

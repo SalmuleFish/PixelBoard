@@ -41,6 +41,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.launchericon.gboardLau
 import com.akshaykadam.pixelboard.patches.gboard.features.language.gboardLanguageCycleDedupePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.phenotype.gboardPhenotypeBaselinePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.translate.gboardTranslateLimitPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.themes.gboardCustomThemePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.undo.gboardUndoUnlimitedPatch
 
 internal val gboardPatchesSettingsPatch = resourcePatch(
@@ -74,6 +75,7 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardLanguageCycleDedupePatch,
         gboardPhenotypeBaselinePatch,
         gboardTranslateLimitPatch,
+        gboardCustomThemePatch,
         gboardUndoUnlimitedPatch,
     )
 
@@ -97,6 +99,21 @@ private fun applyPatchesSettingsPatch() = with(context) {
     <path
         android:fillColor="@android:color/white"
         android:pathData="M12,2C12,7.52 16.48,12 22,12C16.48,12 12,16.48 12,22C12,16.48 7.52,12 2,12C7.52,12 12,7.52 12,2Z" />
+</vector>
+"""
+        )
+        val importThemeIconFile = get("res/drawable/ic_pixelboard_import_theme.xml", false)
+        importThemeIconFile.parentFile?.mkdirs()
+        importThemeIconFile.writeText(
+            """<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M18,15v3H6v-3H4v3c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2v-3H18zM17,11l-1.41,-1.41L13,12.17V4h-2v8.17L8.41,9.59L7,11l5,5L17,11z" />
 </vector>
 """
         )
@@ -165,6 +182,18 @@ internal fun applyGboardPatchesSettings(
     }
     if (!settingsTheme.isNullOrBlank()) {
         activity.setAndroidAttribute("theme", settingsTheme)
+    }
+
+    val customThemesActivity = application.childElements("activity").firstOrNull {
+        it.getAttributeNS(ANDROID_NS, "name") == GBOARD_CUSTOM_THEMES_ACTIVITY_CLASS ||
+            it.getAttribute("android:name") == GBOARD_CUSTOM_THEMES_ACTIVITY_CLASS
+    } ?: manifestDocument.createElement("activity").also { createdActivity ->
+        application.appendChild(createdActivity)
+    }
+    customThemesActivity.setAndroidAttribute("name", GBOARD_CUSTOM_THEMES_ACTIVITY_CLASS)
+    customThemesActivity.setAndroidAttribute("exported", "false")
+    if (!settingsTheme.isNullOrBlank()) {
+        customThemesActivity.setAndroidAttribute("theme", settingsTheme)
     }
 
     val provider = application.childElements("provider").firstOrNull {
@@ -469,6 +498,16 @@ internal fun applyPixelboardStringsOverride() = with(context) {
             parentDirName.removePrefix("values-").split("-", "_").firstOrNull()?.lowercase() ?: "en"
         }
         val localizedTitle = SETTINGS_TITLE_TRANSLATIONS[lang] ?: "Advanced settings"
+        if (!text.contains("name=\"pixelboard_custom_themes_title\"")) {
+            val localizedCustomThemesTitle = CUSTOM_THEMES_TITLE_TRANSLATIONS[lang] ?: "Custom themes"
+            val endResourcesIndex = text.lastIndexOf("</resources>")
+            if (endResourcesIndex >= 0) {
+                text = text.substring(0, endResourcesIndex) +
+                    "    <string name=\"pixelboard_custom_themes_title\">$localizedCustomThemesTitle</string>\n" +
+                    text.substring(endResourcesIndex)
+                modified = true
+            }
+        }
         if (!text.contains("name=\"pixelboard_patches_settings_title\"")) {
             val endResourcesIndex = text.lastIndexOf("</resources>")
             if (endResourcesIndex >= 0) {
@@ -539,6 +578,8 @@ internal const val GBOARD_SPELL_CHECKER_XML_PATH = "res/xml/spell_checker.xml"
 
 internal const val GBOARD_PATCHES_SETTINGS_ACTIVITY_CLASS =
     "com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettingsActivity"
+internal const val GBOARD_CUSTOM_THEMES_ACTIVITY_CLASS =
+    "com.akshaykadam.pixelboard.extension.themes.GboardCustomThemesActivity"
 internal const val GBOARD_PATCHES_SETTINGS_PROVIDER_CLASS =
     "com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettingsProvider"
 internal const val GBOARD_PATCHES_SETTINGS_PROVIDER_AUTHORITY_SUFFIX = ".gboard_patches"
@@ -581,4 +622,27 @@ private val SETTINGS_TITLE_TRANSLATIONS = mapOf(
     "nl" to "Geavanceerde instellingen",
     "th" to "การตั้งค่าขั้นสูง",
     "uk" to "Розширені налаштування",
+)
+
+private val CUSTOM_THEMES_TITLE_TRANSLATIONS = mapOf(
+    "en" to "Custom themes",
+    "es" to "Temas personalizados",
+    "fr" to "Thèmes personnalisés",
+    "de" to "Benutzerdefinierte Designs",
+    "it" to "Temi personalizzati",
+    "pt" to "Temas personalizados",
+    "ru" to "Пользовательские темы",
+    "hi" to "कस्टम थीम",
+    "ja" to "カスタムテーマ",
+    "ko" to "맞춤 테마",
+    "zh" to "自定义主题",
+    "ar" to "السمات المخصصة",
+    "in" to "Tema kustom",
+    "id" to "Tema kustom",
+    "tr" to "Özel temalar",
+    "vi" to "Giao diện tùy chỉnh",
+    "pl" to "Własne motywy",
+    "nl" to "Aangepaste thema\\'s",
+    "th" to "ธีมที่กำหนดเอง",
+    "uk" to "Користувацькі теми",
 )

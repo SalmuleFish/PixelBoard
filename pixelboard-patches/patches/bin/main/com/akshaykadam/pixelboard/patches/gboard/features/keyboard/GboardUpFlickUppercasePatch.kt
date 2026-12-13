@@ -17,22 +17,79 @@ private const val SOFT_KEY_DEF_CLASS =
     "Lcom/google/android/libraries/inputmethod/metadata/SoftKeyDef;"
 private const val ACTION_DEF_CLASS =
     "Lcom/google/android/libraries/inputmethod/metadata/ActionDef;"
-private const val ACTION_TYPE_CLASS = "Lpuc;"
-private const val ACTION_DEF_BUILDER_CLASS = "Lpud;"
-private const val SOFT_KEY_DEF_BUILDER_CLASS = "Lpwt;"
-private const val KEY_DATA_CLASS = "Lpva;"
-private const val KEY_DATA_STYLE_CLASS = "Lpuz;"
-private const val IMMUTABLE_LIST_CLASS = "Lwhe;"
+private data class UpFlickTarget(
+    val actionTypeClass: String,
+    val actionDefBuilderClass: String,
+    val softKeyDefBuilderClass: String,
+    val keyDataClass: String,
+    val keyDataStyleClass: String,
+    val immutableListClass: String,
+    val softKeyDefLabelsField: String,
+    val softKeyDefLookupActionMethod: String,
+    val actionDefKeyDatasField: String,
+    val softKeyDefBuilderCopyFromMethod: String,
+    val softKeyDefBuilderAddActionMethod: String,
+    val actionDefBuilderSetLabelsMethod: String,
+    val actionDefBuilderSetKeyDataMethod: String,
+    val actionDefBuilderBuildMethod: String,
+)
+
+private val upFlickTargets = listOf(
+    // Gboard 18.8.3
+    UpFlickTarget(
+        actionTypeClass = "Lqdz;",
+        actionDefBuilderClass = "Lqea;",
+        softKeyDefBuilderClass = "Lqgs;",
+        keyDataClass = "Lqey;",
+        keyDataStyleClass = "Lqex;",
+        immutableListClass = "Lwyx;",
+        softKeyDefLabelsField = "g",
+        softKeyDefLookupActionMethod = "a",
+        actionDefKeyDatasField = "d",
+        softKeyDefBuilderCopyFromMethod = "m",
+        softKeyDefBuilderAddActionMethod = "q",
+        actionDefBuilderSetLabelsMethod = "v",
+        actionDefBuilderSetKeyDataMethod = "n",
+        actionDefBuilderBuildMethod = "b",
+    ),
+    // Gboard 18.6.3
+    UpFlickTarget(
+        actionTypeClass = "Lpuc;",
+        actionDefBuilderClass = "Lpud;",
+        softKeyDefBuilderClass = "Lpwt;",
+        keyDataClass = "Lpva;",
+        keyDataStyleClass = "Lpuz;",
+        immutableListClass = "Lwhe;",
+        softKeyDefLabelsField = "i",
+        softKeyDefLookupActionMethod = "g",
+        actionDefKeyDatasField = "f",
+        softKeyDefBuilderCopyFromMethod = "k",
+        softKeyDefBuilderAddActionMethod = "t",
+        actionDefBuilderSetLabelsMethod = "t",
+        actionDefBuilderSetKeyDataMethod = "s",
+        actionDefBuilderBuildMethod = "c",
+    ),
+)
+
 private const val PATCH_METADATA_METHOD = "pixelboardPatchUpFlickMetadata"
 
 internal val gboardUpFlickUppercaseBytecodePatch = bytecodePatch(
-    description = "Inject up-flick uppercase/lowercase toggle into SoftKeyView for Gboard 18.6.3.",
+    description = "Inject up-flick uppercase/lowercase toggle into SoftKeyView for Gboard 18.6.3 and 18.8.3.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
     dependsOn(gboardPatchesExtensionCarrierPatch)
 
     execute {
+        val softKeyDefClass = mutableClass(SOFT_KEY_DEF_CLASS)
+        val target = upFlickTargets.firstOrNull { candidate ->
+            softKeyDefClass.methods.any { method ->
+                method.name == candidate.softKeyDefLookupActionMethod &&
+                    method.parameterTypes == listOf(candidate.actionTypeClass) &&
+                    method.returnType == ACTION_DEF_CLASS
+            }
+        } ?: error("Could not resolve UpFlick target in $SOFT_KEY_DEF_CLASS")
+
         val softKeyView = mutableClass(SOFT_KEY_VIEW_CLASS)
         val bindMethod = softKeyView.methods.firstOrNull { method ->
             method.name == "s" &&
@@ -57,7 +114,7 @@ internal val gboardUpFlickUppercaseBytecodePatch = bytecodePatch(
             returnType = "Ljava/lang/String;",
             accessFlags = AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
             registerCount = 6,
-            body = RESOLVE_PRIMARY_LABEL_BODY,
+            body = resolvePrimaryLabelBody(target),
         )
         addHelperMethodIfMissing(
             classType = SOFT_KEY_VIEW_CLASS,
@@ -66,7 +123,7 @@ internal val gboardUpFlickUppercaseBytecodePatch = bytecodePatch(
             returnType = "Ljava/lang/String;",
             accessFlags = AccessFlags.PRIVATE.value or AccessFlags.STATIC.value,
             registerCount = 7,
-            body = RESOLVE_PRESS_PAYLOAD_BODY,
+            body = resolvePressPayloadBody(target),
         )
         addHelperMethodIfMissing(
             classType = SOFT_KEY_VIEW_CLASS,
@@ -75,7 +132,7 @@ internal val gboardUpFlickUppercaseBytecodePatch = bytecodePatch(
             returnType = SOFT_KEY_DEF_CLASS,
             accessFlags = AccessFlags.PRIVATE.value or AccessFlags.FINAL.value,
             registerCount = 14,
-            body = PATCH_INCOMING_METADATA_BODY,
+            body = patchIncomingMetadataBody(target),
         )
 
         val patchDescriptor = "$SOFT_KEY_VIEW_CLASS->$PATCH_METADATA_METHOD($SOFT_KEY_DEF_CLASS)$SOFT_KEY_DEF_CLASS"
@@ -125,9 +182,9 @@ private val TOGGLE_ASCII_CASE_BODY = """
     return-object p0
 """.trimIndent()
 
-private val RESOLVE_PRIMARY_LABEL_BODY = """
+private fun resolvePrimaryLabelBody(target: UpFlickTarget): String = """
     if-eqz p0, :cond_none
-    iget-object p0, p0, $SOFT_KEY_DEF_CLASS->i:$IMMUTABLE_LIST_CLASS
+    iget-object p0, p0, $SOFT_KEY_DEF_CLASS->${target.softKeyDefLabelsField}:${target.immutableListClass}
     if-eqz p0, :cond_none
     invoke-interface {p0}, Ljava/util/List;->size()I
     move-result v0
@@ -152,13 +209,13 @@ private val RESOLVE_PRIMARY_LABEL_BODY = """
     return-object p0
 """.trimIndent()
 
-private val RESOLVE_PRESS_PAYLOAD_BODY = """
+private fun resolvePressPayloadBody(target: UpFlickTarget): String = """
     if-eqz p0, :cond_none
-    sget-object v0, $ACTION_TYPE_CLASS->a:$ACTION_TYPE_CLASS
-    invoke-virtual {p0, v0}, $SOFT_KEY_DEF_CLASS->g($ACTION_TYPE_CLASS)$ACTION_DEF_CLASS
+    sget-object v0, ${target.actionTypeClass}->a:${target.actionTypeClass}
+    invoke-virtual {p0, v0}, $SOFT_KEY_DEF_CLASS->${target.softKeyDefLookupActionMethod}(${target.actionTypeClass})$ACTION_DEF_CLASS
     move-result-object v0
     if-eqz v0, :cond_none
-    iget-object v0, v0, $ACTION_DEF_CLASS->f:$IMMUTABLE_LIST_CLASS
+    iget-object v0, v0, $ACTION_DEF_CLASS->${target.actionDefKeyDatasField}:${target.immutableListClass}
     if-eqz v0, :cond_none
     invoke-interface {v0}, Ljava/util/List;->size()I
     move-result v1
@@ -167,9 +224,9 @@ private val RESOLVE_PRESS_PAYLOAD_BODY = """
     if-ge v2, v1, :cond_none
     invoke-interface {v0, v2}, Ljava/util/List;->get(I)Ljava/lang/Object;
     move-result-object v3
-    check-cast v3, $KEY_DATA_CLASS
+    check-cast v3, ${target.keyDataClass}
     if-eqz v3, :cond_next
-    iget-object v3, v3, $KEY_DATA_CLASS->e:Ljava/lang/Object;
+    iget-object v3, v3, ${target.keyDataClass}->e:Ljava/lang/Object;
     instance-of v4, v3, Ljava/lang/CharSequence;
     if-eqz v4, :cond_next
     check-cast v3, Ljava/lang/CharSequence;
@@ -188,7 +245,7 @@ private val RESOLVE_PRESS_PAYLOAD_BODY = """
     return-object p0
 """.trimIndent()
 
-private val PATCH_INCOMING_METADATA_BODY = """
+private fun patchIncomingMetadataBody(target: UpFlickTarget): String = """
     if-eqz p1, :cond_return_original
     ${RuntimeCallEmitter.invoke(RuntimeCallId.ENGLISH_UPPERCASE_TOGGLE_RUNTIME_IS_ENABLED, "")}
     move-result v0
@@ -196,8 +253,8 @@ private val PATCH_INCOMING_METADATA_BODY = """
     ${RuntimeCallEmitter.invoke(RuntimeCallId.ENGLISH_UPPERCASE_TOGGLE_RUNTIME_IS_PATCHED_METADATA, "p1")}
     move-result v0
     if-nez v0, :cond_return_original
-    sget-object v0, $ACTION_TYPE_CLASS->c:$ACTION_TYPE_CLASS
-    invoke-virtual {p1, v0}, $SOFT_KEY_DEF_CLASS->g($ACTION_TYPE_CLASS)$ACTION_DEF_CLASS
+    sget-object v0, ${target.actionTypeClass}->c:${target.actionTypeClass}
+    invoke-virtual {p1, v0}, $SOFT_KEY_DEF_CLASS->${target.softKeyDefLookupActionMethod}(${target.actionTypeClass})$ACTION_DEF_CLASS
     move-result-object v0
     if-nez v0, :cond_return_original
     ${RuntimeCallEmitter.invoke(RuntimeCallId.ENGLISH_UPPERCASE_TOGGLE_RUNTIME_GET_CACHED_PATCHED_METADATA, "p1")}
@@ -221,26 +278,26 @@ private val PATCH_INCOMING_METADATA_BODY = """
     move-result-object v0
     if-eqz v0, :cond_return_original
     :cond_build_action
-    new-instance v4, $SOFT_KEY_DEF_BUILDER_CLASS
-    invoke-direct {v4}, $SOFT_KEY_DEF_BUILDER_CLASS-><init>()V
-    invoke-virtual {v4, p1}, $SOFT_KEY_DEF_BUILDER_CLASS->k($SOFT_KEY_DEF_CLASS)V
-    new-instance v5, $ACTION_DEF_BUILDER_CLASS
-    invoke-direct {v5}, $ACTION_DEF_BUILDER_CLASS-><init>()V
-    sget-object v6, $ACTION_TYPE_CLASS->c:$ACTION_TYPE_CLASS
-    iput-object v6, v5, $ACTION_DEF_BUILDER_CLASS->a:$ACTION_TYPE_CLASS
+    new-instance v4, ${target.softKeyDefBuilderClass}
+    invoke-direct {v4}, ${target.softKeyDefBuilderClass}-><init>()V
+    invoke-virtual {v4, p1}, ${target.softKeyDefBuilderClass}->${target.softKeyDefBuilderCopyFromMethod}($SOFT_KEY_DEF_CLASS)V
+    new-instance v5, ${target.actionDefBuilderClass}
+    invoke-direct {v5}, ${target.actionDefBuilderClass}-><init>()V
+    sget-object v6, ${target.actionTypeClass}->c:${target.actionTypeClass}
+    iput-object v6, v5, ${target.actionDefBuilderClass}->a:${target.actionTypeClass}
     const/4 v6, 0x1
     new-array v7, v6, [Ljava/lang/String;
     const/4 v6, 0x0
     aput-object v3, v7, v6
-    invoke-virtual {v5, v7}, $ACTION_DEF_BUILDER_CLASS->t([Ljava/lang/String;)V
+    invoke-virtual {v5, v7}, ${target.actionDefBuilderClass}->${target.actionDefBuilderSetLabelsMethod}([Ljava/lang/String;)V
     const v7, -0x2719
-    sget-object v8, $KEY_DATA_STYLE_CLASS->c:$KEY_DATA_STYLE_CLASS
-    invoke-virtual {v5, v7, v8, v3}, $ACTION_DEF_BUILDER_CLASS->s(I${KEY_DATA_STYLE_CLASS}Ljava/lang/Object;)V
-    invoke-virtual {v5}, $ACTION_DEF_BUILDER_CLASS->c()$ACTION_DEF_CLASS
+    sget-object v8, ${target.keyDataStyleClass}->c:${target.keyDataStyleClass}
+    invoke-virtual {v5, v7, v8, v3}, ${target.actionDefBuilderClass}->${target.actionDefBuilderSetKeyDataMethod}(I${target.keyDataStyleClass}Ljava/lang/Object;)V
+    invoke-virtual {v5}, ${target.actionDefBuilderClass}->${target.actionDefBuilderBuildMethod}()$ACTION_DEF_CLASS
     move-result-object v5
     if-eqz v5, :cond_return_original
-    invoke-virtual {v4, v5}, $SOFT_KEY_DEF_BUILDER_CLASS->t($ACTION_DEF_CLASS)V
-    invoke-virtual {v4}, $SOFT_KEY_DEF_BUILDER_CLASS->b()$SOFT_KEY_DEF_CLASS
+    invoke-virtual {v4, v5}, ${target.softKeyDefBuilderClass}->${target.softKeyDefBuilderAddActionMethod}($ACTION_DEF_CLASS)V
+    invoke-virtual {v4}, ${target.softKeyDefBuilderClass}->b()$SOFT_KEY_DEF_CLASS
     move-result-object v0
     check-cast v0, $SOFT_KEY_DEF_CLASS
     if-eqz v0, :cond_return_original
