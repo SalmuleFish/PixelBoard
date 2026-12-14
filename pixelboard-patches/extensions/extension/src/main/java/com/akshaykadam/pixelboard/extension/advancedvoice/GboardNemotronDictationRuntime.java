@@ -796,7 +796,8 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
             ByteBuffer pcm = ByteBuffer.allocate(samples.length * 2).order(ByteOrder.LITTLE_ENDIAN);
             long deadline = SystemClock.elapsedRealtime() + MAX_CAPTURE_MS;
             int remaining = SAMPLE_RATE * MAX_CAPTURE_SECONDS;
-            float smoothedLevel = 0f;
+            WaveLevelTracker waveTracker = new WaveLevelTracker();
+            int lastPostedLevel = -1;
             while (!stopping && remaining > 0 && SystemClock.elapsedRealtime() < deadline) {
                 int count = recorder.read(samples, 0, Math.min(samples.length, remaining),
                         AudioRecord.READ_BLOCKING);
@@ -804,11 +805,13 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
                 pcm.asShortBuffer().put(samples, 0, count);
                 stream.write(pcm.array(), 0, count * 2);
                 remaining -= count;
-                smoothedLevel = computeWaveLevel(samples, count, smoothedLevel);
-                int level = Math.round(smoothedLevel);
-                main.post(() -> {
-                    if (active == this && !stopping) callbacks.level(level);
-                });
+                int level = waveTracker.nextLevel(samples, count);
+                if (level != lastPostedLevel || level > 0) {
+                    lastPostedLevel = level;
+                    main.post(() -> {
+                        if (active == this && !stopping) callbacks.level(level);
+                    });
+                }
             }
             if (cancelled) pipe.closeWithError("Dictation cancelled");
             else main.post(this::stop);
@@ -829,18 +832,84 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         }
     }
 
+    static final class WaveLevelTracker {
+        private double noiseFloorDb = -54.0;
+        private double speechPeakDb = -26.0;
+        private float currentLevel = 0f;
+
+        int nextLevel(short[] samples, int count) {
+            if (samples == null || count <= 0) {
+                currentLevel = 0f;
+                return 0;
+            }
+            double sumSquares = 0.0;
+            int peakAbs = 0;
+            for (int index = 0; index < count; index++) {
+                int sample = samples[index];
+                int abs = sample < 0 ? -sample : sample;
+                if (abs > peakAbs) {
+                    peakAbs = abs;
+                }
+                double s = sample;
+                sumSquares += s * s;
+            }
+            double rms = Math.sqrt(sumSquares / count);
+            double rmsDb = 20.0 * Math.log10(Math.max(rms, 1.0) / 32768.0);
+            double peakDb = 20.0 * Math.log10(Math.max(peakAbs, 1.0) / 32768.0);
+            double energyDb = 0.65 * rmsDb + 0.35 * peakDb;
+
+            if (energyDb < noiseFloorDb + 6.0) {
+                double rate = energyDb < noiseFloorDb ? 0.08 : 0.02;
+                noiseFloorDb += rate * (energyDb - noiseFloorDb);
+                noiseFloorDb = Math.max(-64.0, Math.min(-34.0, noiseFloorDb));
+            }
+
+            if (energyDb > speechPeakDb) {
+                speechPeakDb += 0.35 * (energyDb - speechPeakDb);
+            } else {
+                double decayTarget = Math.max(noiseFloorDb + 18.0, -28.0);
+                speechPeakDb += 0.015 * (decayTarget - speechPeakDb);
+            }
+            speechPeakDb = Math.max(noiseFloorDb + 16.0, Math.min(-6.0, speechPeakDb));
+
+            double gateDb = noiseFloorDb + 3.5;
+            double spanDb = Math.max(14.0, speechPeakDb - gateDb);
+            double norm = Math.max(0.0, Math.min(1.0, (energyDb - gateDb) / spanDb));
+            float target = norm <= 0.0
+                    ? 0f
+                    : (float) (12.0 + 88.0 * Math.pow(norm, 0.72));
+
+            float alpha = target >= currentLevel ? 0.92f : 0.68f;
+            currentLevel = currentLevel + alpha * (target - currentLevel);
+            if (target == 0f && currentLevel < 2f) {
+                currentLevel = 0f;
+            }
+            return Math.max(0, Math.min(100, Math.round(currentLevel)));
+        }
+    }
+
     static float computeWaveLevel(short[] samples, int count, float previousLevel) {
         if (samples == null || count <= 0) return 0f;
         double sumSquares = 0.0;
+        int peakAbs = 0;
         for (int index = 0; index < count; index++) {
-            double sample = samples[index];
-            sumSquares += sample * sample;
+            int sample = samples[index];
+            int abs = sample < 0 ? -sample : sample;
+            if (abs > peakAbs) {
+                peakAbs = abs;
+            }
+            double d = sample;
+            sumSquares += d * d;
         }
         double rms = Math.sqrt(sumSquares / count);
-        double db = 20.0 * Math.log10(Math.max(rms, 1.0) / 32768.0);
-        float raw = (float) Math.max(0.0, Math.min(100.0, (db + 48.0) * (100.0 / 32.0)));
-        float alpha = raw >= previousLevel ? 0.78f : 0.45f;
-        return previousLevel + alpha * (raw - previousLevel);
+        double rmsDb = 20.0 * Math.log10(Math.max(rms, 1.0) / 32768.0);
+        double peakDb = 20.0 * Math.log10(Math.max(peakAbs, 1.0) / 32768.0);
+        double energyDb = 0.65 * rmsDb + 0.35 * peakDb;
+        double norm = Math.max(0.0, Math.min(1.0, (energyDb + 50.5) / 24.5));
+        float raw = norm <= 0.0 ? 0f : (float) (12.0 + 88.0 * Math.pow(norm, 0.72));
+        float alpha = raw >= previousLevel ? 0.92f : 0.68f;
+        float next = previousLevel + alpha * (raw - previousLevel);
+        return (raw == 0f && next < 2f) ? 0f : next;
     }
 
     private void startListening() {
@@ -865,6 +934,7 @@ public final class GboardNemotronDictationRuntime implements ServiceConnection {
         if (active != this || stopping) return;
         stopping = true;
         hideEditsBannerIfShown();
+        callbacks.level(0);
         callbacks.emit("h");
     }
 
